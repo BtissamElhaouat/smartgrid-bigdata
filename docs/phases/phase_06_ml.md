@@ -37,6 +37,7 @@ python -m ml.pipeline --source mock --backtest-jours 3
 Sous Linux (conteneur temporaire de B), avec enregistrement du modèle et écriture Delta :
 ```bash
 docker build -t smartgrid-b-dev -f ml/docker/Dockerfile ml
+# connexion lente : ajouter --build-context wheels=<dossier contenant pyspark-3.5.3-py2.py3-none-any.whl>
 MSYS_NO_PATHCONV=1 docker run --rm -v "C:/chemin/du/depot:/work" smartgrid-b-dev \
   python -m ml.pipeline --source mock --backtest-jours 3
 MSYS_NO_PATHCONV=1 docker run --rm -v "C:/chemin/du/depot:/work" smartgrid-b-dev \
@@ -52,7 +53,10 @@ Avec la vraie Gold (plus tard) : `--source gold --chemin-delta <racine Delta>`.
 | Modèle meilleur que la référence naïve | `python -m ml.pipeline --source mock` | MAE modèle < MAE naïve | OK : 10,10 kW contre 18,00 (10/12) |
 | Scoring | `pytest ml/tests` | 24 lignes par poste et par scoring, colonnes P-02 | OK (10/12) |
 | Suite complète | `pytest ml/tests` | 19 tests verts | **19 passed** en 273 s (10/12, Windows) |
-| Enregistrement du modèle et Delta | conteneur Linux | version enregistrée, alias `champion`, `ml_results` en Delta | à consigner |
+| Depuis un clone vierge | `git clone` + venv neuf + `pytest analytics/tests ml/tests` | tous les tests verts | **53 passed** en 10 min 34 s (10/12, Windows) |
+| Enregistrement du modèle | conteneur Linux, `python -m ml.pipeline --source mock --backtest-jours 3` | version enregistrée, alias `champion` | OK : version 1 de `prevision_charge_poste` promue `champion`, mêmes métriques que sous Windows (10/12) |
+| Chaîne Delta de bout en bout | conteneur Linux : `analytics.build --sortie delta` puis deux fois `ml.pipeline --source gold --etape scoring --sortie delta` | Gold en Delta, modèle chargé depuis le registre, aucun doublon au rejeu | OK : 7 tables Gold, `ml_results` = 576 lignes (4 instants × 144), 0 doublon ; historique Delta : v0 création, v1 `replaceWhere` (10/12) |
+| Fuseau dans le conteneur | `from_utc_timestamp` sur Africa/Casablanca | UTC+0 en décembre 2026, UTC+1 en juin 2026 | OK (tzdata 2026f, OpenJDK 17.0.21) (10/12) |
 
 ### Résultats du run de référence (mocks, 26 jours, 6 postes dont 2 sous-dimensionnés)
 Découpage : 2 016 lignes d'entraînement, 288 de validation, 432 de test (3 derniers jours).
@@ -64,7 +68,18 @@ Découpage : 2 016 lignes d'entraînement, 288 de validation, 432 de test (3 der
 | Rappel des surcharges | 0,81 | 0,14 |
 | Précision des surcharges | 0,53 | 0,15 |
 
-Il y a 21 surcharges réelles dans le jeu de test. Le seuil de décision retenu est de 100 %. Features les plus importantes : `retard_168h` (0,82), puis `meme_heure_moy_7j` (0,11). Le profil hebdomadaire domine, ce qui est attendu avec les mocks.
+Il y a 21 surcharges réelles dans le jeu de test.
+
+Backtest (scoring à minuit, 6 postes × 24 h = 144 lignes par instant) :
+
+| Instant de scoring | Surcharges prévues | Surcharges réelles | MAE (kW) |
+|---|---|---|---|
+| 16/12 | 0 | 0 | 4,57 |
+| 17/12 | 14 | 18 | 14,55 |
+| 18/12 | 18 | 3 | 11,18 |
+| 19/12 (futur) | 0 | inconnu | n/a |
+
+Le 18/12 montre le prix du choix « rappel d'abord » : beaucoup de fausses alertes sur une journée plus calme que la semaine précédente, car le modèle s'appuie surtout sur `retard_168h`. Le seuil de décision retenu est de 100 %. Features les plus importantes : `retard_168h` (0,82), puis `meme_heure_moy_7j` (0,11). Le profil hebdomadaire domine, ce qui est attendu avec les mocks.
 
 ## 6. Décisions et contrats produits
 - **P-02 révisé** (colonnes `seuil_decision_pct` et `taux_charge_reel_pct`, écriture idempotente par `scoring_ts`, backtest) : voir [decisions.md](../decisions.md).
@@ -84,7 +99,7 @@ Il y a 21 surcharges réelles dans le jeu de test. Le seuil de décision retenu 
 - Les prévisions se lisent dans `ml_results` ; la colonne `est_surcharge_prevue` alimente le tableau de bord.
 
 ## 8. Définition de « terminé »
-- [ ] La phase tourne depuis un clone vierge (commandes de la section 4)
+- [x] La phase tourne depuis un clone vierge (commandes de la section 4)
 - [x] Les tests de la section 5 passent, et leur résultat est consigné
 - [x] Le présent document est à jour
 - [x] Les contrats sont consignés dans `docs/decisions.md`
@@ -99,3 +114,5 @@ Il y a 21 surcharges réelles dans le jeu de test. Le seuil de décision retenu 
 | 2026-12-10 | NumPy 2 et pandas 3 sont incompatibles avec Spark 3.5 : versions fixées à 1.26.4 et 2.2.3. |
 | 2026-12-10 | Premier run sur 21 jours : le test tombait sur un week-end avec une seule surcharge. Passé à 26 jours de mocks et 2 postes sous-dimensionnés (R-04, R-08). |
 | 2026-12-10 | Sous Windows, le modèle ne peut pas être enregistré (Spark exige `winutils.exe`). Le run le signale par l'étiquette `modele_enregistre=non`. On ajoute une image Linux temporaire. |
+| 2026-12-10 | Build de l'image en échec : délai réseau dépassé sur pyspark (317 Mo). Ajout de tentatives, d'un cache pip et d'un contexte facultatif `--build-context wheels=<dossier>` pour réutiliser une wheel locale. |
+| 2026-12-10 | Dans le conteneur : modèle enregistré (version 1, `champion`), chaîne Gold → `ml_results` en Delta validée, rejeu sans doublon. |

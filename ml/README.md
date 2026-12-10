@@ -37,6 +37,7 @@ python -m ml.pipeline --source mock --backtest-jours 3
 
 # Linux (conteneur temporaire) : enregistrement du modèle et écriture Delta
 docker build -t smartgrid-b-dev -f ml/docker/Dockerfile ml
+# connexion lente : ajouter --build-context wheels=<dossier contenant pyspark-3.5.3-py2.py3-none-any.whl>
 docker run --rm -v "$PWD:/work" smartgrid-b-dev python -m ml.pipeline --source mock --backtest-jours 3
 docker run --rm -v "$PWD:/work" smartgrid-b-dev python -m ml.pipeline --source mock --etape scoring --sortie delta --chemin-delta /work/data/delta
 
