@@ -63,7 +63,7 @@ flowchart LR
 Il sépare clairement la donnée brute auditable (Bronze), la donnée fiable et pseudonymisée (Silver) et la donnée prête pour le métier (Gold). Chaque couche a un propriétaire et un contrat.
 
 ### Pourquoi l'hybride
-La partie locale (Kafka, Debezium, Postgres, Airflow) est gratuite et maîtrisée. Fabric apporte le Lakehouse Delta managé, Spark, MLflow et Power BI intégrés. **Plan B** : stack 100 % locale (MinIO, Delta Lake, Spark, MLflow, Superset). On décide le 11 décembre à 18 h (voir decisions.md, D-003).
+La partie locale (Kafka, Debezium, Postgres, Airflow) est gratuite et maîtrisée. Fabric apporte le Lakehouse Delta managé, Spark, MLflow et Power BI intégrés. **Plan B** : stack 100 % locale (MinIO, Delta Lake, Spark, MLflow, Superset). **Mise à jour du 10/12 : plan B activé.** Sur l'essai Fabric, les éléments se créent (espace de travail, Lakehouse, notebook, Eventstream), mais Spark est bloqué par le tenant EMSI (AADSTS500014). Voir decisions.md, D-003.
 
 ## 4. Technologies
 

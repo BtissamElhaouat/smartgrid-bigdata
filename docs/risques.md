@@ -6,7 +6,7 @@ Revu à chaque point quotidien.
 | ID | Risque | P | I | Crit. | Parade | Déclencheur | Porteur | Statut |
 |---|---|---|---|---|---|---|---|---|
 | R-00 | **Délai très court** : 11 jours au lieu de 8 semaines | 3 | 3 | 9 | Calendrier compressé ; travail en parallèle sur mocks ; leviers de réduction du périmètre (planning.md) ; point quotidien | Un jalon de créneau manqué | A et B | Ouvert |
-| R-01 | Accès Fabric indisponible ou essai expiré | 2 | 3 | 6 | Test le 10 ou le 11 ; go/no-go le 11 déc. à 18 h ; plan B local (MinIO, Delta, Spark, MLflow, Superset) | Essai non activable, quota ou région bloquée | A | Ouvert (pas encore testé) |
+| R-01 | Accès Fabric indisponible ou essai expiré | 2 | 3 | 6 | Test le 10 ou le 11 ; go/no-go le 11 déc. à 18 h ; plan B local (MinIO, Delta, Spark, MLflow, Superset) | Essai non activable, quota ou région bloquée | A | **Réalisé le 10/12** : Spark bloqué (AADSTS500014) → plan B local (D-003) |
 | R-02 | Charge élevée à deux au lieu de trois | 3 | 2 | 6 | Marge en S8 ; catalogue simplifié avec l'accord de l'encadrant | Retard cumulé de plus d'une demi-journée | A et B | Ouvert |
 | R-03 | RAM insuffisante sur les laptops | 2 | 2 | 4 | Profils Compose ; catalogue lancé seulement pour la démo gouvernance ; Spark `local[2]` avec 2g ; démo sur le PC le plus puissant | OOM, swap, conteneurs tués | A | Ouvert |
 | R-04 | Données simulées peu réalistes (courbes, pics, anomalies) | 2 | 3 | 6 | Profils types définis ensemble (résidentiel, commercial, industriel) et courbes validées avant la phase 3 ; quelques postes volontairement proches de leur capacité | Aucune surcharge dans les données, donc pas de rappel mesurable | A (appui B) | Ouvert |

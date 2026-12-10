@@ -16,7 +16,7 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 
 | ID | Objet | De → vers | Échéance | Statut |
 |---|---|---|---|---|
-| D-001 à D-006 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé |
+| D-001 à D-007 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé (**D-003 : plan B local décidé le 10/12**) |
 | C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | À figer |
 | C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | À figer |
 | C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | À figer |
@@ -71,14 +71,49 @@ Un seul chemin, le flux : toutes les données, y compris le CDC Postgres, passen
 ### D-002 : Médaillon Bronze → Silver → Gold au format Delta (Proposé)
 Le format Delta apporte les transactions ACID, le time travel (utile pour le rejeu et l'audit) ainsi que `DELETE` et `VACUUM` (utiles pour l'effacement RGPD).
 
-### D-003 : Plateforme hybride, avec un plan B décidé à date fixe (Proposé)
-Cible : Docker Compose en local + Fabric. **On décide le 11 déc. à 18 h** si l'on garde Fabric (essai activé, Eventstream et Lakehouse joignables, notebook Spark exécuté) ou si l'on bascule sur le plan B (MinIO + Delta + Spark + MLflow + Superset). Comme le délai est court, une bascule tardive n'est pas tenable.
+### D-003 : Plateforme : **bascule sur le plan B local** (décidé par B le 10/12, à confirmer par A)
+Cible initiale : Docker Compose en local + Fabric. Le go/no-go était prévu le 11 déc. à 18 h ; le test a été fait le 10 déc.
+
+**Résultat du test Fabric (10/12, compte EMSI, tenant « École Marocaine… ») :**
+
+| Élément | Résultat |
+|---|---|
+| Essai Fabric (« Version d'évaluation de Fabric », 59 jours) | ✅ actif |
+| Espace de travail `smartgrid` en licence d'évaluation Fabric | ✅ créé |
+| Lakehouse `lh_smartgrid` (schémas activés, `dbo` par défaut) | ✅ créé |
+| Notebook rattaché au Lakehouse | ✅ créé |
+| Eventstream `es_test_smartgrid` (sans source) | ✅ créé ; ingestion de bout en bout **non testée** |
+| **Exécution d'une cellule Spark** | ❌ `SparkCoreError/FailedToAcquireSession` : « Livy session has failed… forbidden… validating user with Azure AD ». **Code AADSTS500014** (source SparkCoreService), reproduit 2 fois |
+| Test du fuseau `Africa/Casablanca` sur Fabric | ❌ impossible, faute de session Spark |
+
+**Diagnostic :** AADSTS500014 signifie que le *service principal* de la ressource appelée est **désactivé dans le tenant** (Entra ID) : application d'entreprise désactivée par l'administrateur, ou abonnement associé expiré. Seul l'admin du tenant EMSI peut corriger.
+
+**Décision :** sans Spark sur Fabric, il n'y a ni Silver, ni Gold, ni ML dans Fabric. On passe au **plan B local** :
+- **Stockage** : MinIO (S3) + Delta Lake ; tables `bronze_*`, `silver_*`, `gold_*` et `ml_results` au format Delta.
+- **Traitement** : Spark 3.5 + delta-spark 3.2 en PySpark, **dans un conteneur Linux** du Compose. Sous Windows, Spark ne peut pas écrire de fichiers sans `winutils.exe`, que nous n'installons pas ; en local Windows, on teste en mémoire.
+- **Ingestion** : Kafka → Spark Structured Streaming → Bronze (à la place du pont vers Eventstream).
+- **ML** : Spark MLlib + serveur MLflow (artefacts sur MinIO).
+- **Restitution** : voir D-007.
+- **Orchestration** : Airflow lance des `spark-submit` (ou `docker exec`) au lieu de l'API Fabric (C-05).
+
+Le code de B est portable (Spark SQL paramétré, `analytics.build`) : il tournera aussi sur Fabric si Spark y est débloqué.
+
+**Fabric reste une option** si l'admin EMSI débloque AADSTS500014 **avant le 14/12**. Après cette date, on reste sur le plan B jusqu'au rendu (pas de bascule tardive, R-00). Le rapport présentera le test Fabric, l'erreur et la décision : c'est un vrai retour d'expérience d'architecture hybride.
+
+**À tester en parallèle (15 min, sans engagement)** pour garder une part de Fabric :
+1. un notebook en langage **Python** (et non PySpark) : il ne passe peut-être pas par Livy ;
+2. l'envoi d'un fichier Parquet ou Delta dans `lh_smartgrid/Files` (interface web ou OneLake), puis l'affichage via le point de terminaison SQL du Lakehouse.
+
+Si (2) fonctionne, la Gold calculée en local peut être publiée dans OneLake pour un rapport Power BI dans Fabric (variante « hybride allégée »).
 
 ### D-004 : Conventions de nommage (Proposé)
 Celles de la section 4.1 de `CLAUDE.md`.
 
 ### D-005 : Organisation Git (Proposé)
 Une branche par personne et par phase, des PR relues par l'autre membre, `main` protégée, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+
+### D-007 : Restitution en plan B (Proposé, à décider en phase 8)
+Le dashboard métier reste **Power BI** si possible : **Power BI Desktop** (gratuit, Windows) ne dépend pas de Fabric. Proposition : publier les tables Gold et `ml_results` dans un schéma `gold` de Postgres (couche de service, quelques milliers de lignes), lu nativement par Power BI Desktop, et par Superset en secours. Variante : la Gold dans OneLake si le test (2) de D-003 fonctionne.
 
 ### D-006 : Emplacement du code Gold (Proposé, à valider avec A)
 Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/gold/`, pour que la propriété des dossiers reste simple : `lakehouse/` reste entièrement à A.
@@ -103,8 +138,9 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 - **Airflow** (webserver + scheduler, en LocalExecutor pour économiser la RAM). `orchestration/dags/` est monté sur `/opt/airflow/dags` et `orchestration/plugins/` sur `/opt/airflow/plugins`. Profil proposé : `orchestration`.
 - Le réseau Docker d'Airflow donne accès à Postgres, Kafka et au Pushgateway (voir C-06).
 - **Prometheus Pushgateway**, ou un autre moyen de publier les métriques des jobs : voir C-06.
-- **Plan B seulement** : MLflow (tracking + artefacts sur MinIO), Spark (driver ≤ 2g) et Superset.
-- Variables pour Fabric : identifiant du workspace, du Lakehouse et du principal de service, **valeurs dans `.env` uniquement**.
+- **Plan B (actif depuis D-003)** : MinIO, Spark 3.5 + delta-spark 3.2 en conteneur Linux (driver ≤ 2g), avec accès à MinIO et à `analytics/` et `ml/` montés ; serveur MLflow (artefacts sur MinIO) ; Superset en secours de Power BI Desktop (D-007).
+- Une **tzdata ≥ 2026c** dans la JVM de l'image Spark (le Maroc est en UTC+0 depuis le 20/09/2026), à vérifier avec le test du fuseau.
+- Variables Fabric (si Fabric est débloqué) : identifiants du workspace et du Lakehouse, **valeurs dans `.env` uniquement**.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
@@ -207,7 +243,7 @@ Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple 
 ### Conventions proposées par B
 - Codes de retour : `0` succès, `1` erreur technique, `2` contrôle qualité en échec (voir CLAUDE.md § 4.2).
 - Arguments communs : `--date-debut`, `--date-fin` (ISO 8601, UTC) et `--mode {incremental,replay}`.
-- Notebooks Fabric : appelés par l'API REST Fabric (exécution à la demande d'un élément), avec une cellule de paramètres portant les mêmes noms. En plan B, `spark-submit` dans un conteneur.
+- **Plan B (actif)** : `spark-submit` (ou `docker exec <conteneur spark> python -m ...`) avec ces arguments. Si Fabric est débloqué : notebooks appelés par l'API REST Fabric, avec une cellule de paramètres portant les mêmes noms.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
