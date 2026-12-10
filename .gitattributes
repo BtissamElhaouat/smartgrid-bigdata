@@ -1,0 +1,2 @@
+# Les hooks git doivent garder des fins de ligne LF, sinon /bin/sh échoue sous Windows.
+.githooks/* text eol=lf

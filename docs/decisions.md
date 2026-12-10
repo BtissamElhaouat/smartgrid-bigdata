@@ -78,7 +78,14 @@ Cible : Docker Compose en local + Fabric. **On décide le 11 déc. à 18 h** si 
 Celles de la section 4.1 de `CLAUDE.md`.
 
 ### D-005 : Organisation Git (Proposé)
-Une branche par personne et par phase, des PR relues par l'autre membre, `main` protégée, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+Une branche par personne et par phase, des PR relues par l'autre membre, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+
+`main` est protégée **par convention**, sans GitHub Pro : la protection de branche n'est pas disponible pour un dépôt privé sur un compte gratuit.
+- Pas de push direct sur `main`.
+- Une PR est fusionnée par le relecteur, jamais par son auteur.
+- Un hook `.githooks/pre-push` bloque les pushs sur `main` en local (activation : `git config core.hooksPath .githooks`).
+
+Limite connue : le hook n'empêche pas une fusion faite depuis l'interface GitHub. La PR #1 (phase 0) a été fusionnée avant relecture et est relue après coup.
 
 ### D-006 : Emplacement du code Gold (Proposé, à valider avec A)
 Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/gold/`, pour que la propriété des dossiers reste simple : `lakehouse/` reste entièrement à A.
