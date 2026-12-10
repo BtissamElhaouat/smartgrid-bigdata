@@ -1,0 +1,6 @@
+# Environnement local de la phase 5 (aligné sur le runtime Fabric 1.3 : Python 3.11, Spark 3.5, Delta 3.2).
+# Java 17 est requis pour Spark.
+pyspark==3.5.3
+delta-spark==3.2.1
+pytest==9.2.0
+ruff==0.17.6

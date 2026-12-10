@@ -23,7 +23,7 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 | C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | À figer |
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
-| P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé** (brouillon ci-dessous) |
+| P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
 | P-02 | Table `ml_results` | B (info A) | fin phase 6 (15 déc.) | **Proposé** (brouillon ci-dessous) |
 
 Les dates suivent le calendrier compressé de [planning.md](planning.md) (rendu le 20 décembre 2026).
@@ -266,57 +266,77 @@ Labels à faible cardinalité uniquement : **pas de `poste_id` ni de `client_id`
 
 ## P-01 : Schéma Gold et cube analytique. BROUILLON à valider avec A
 
-**Statut : Proposé.** Il dépend de C-02, C-03 et C-04. Toutes les tables sont au format Delta, partitionnées par date quand le volume le justifie.
+**Statut : Proposé, implémenté sur mocks** (phase 5, branche `feat/b-phase5-gold-cube`). Il dépend de C-02, C-03 et C-04. Toutes les tables sont au format Delta. Le code de référence est dans `analytics/gold/sql/` et `analytics/cube/`.
+
+### Hypothèses sur les contrats de A (utilisées par les mocks, à confirmer en figeant C-02, C-03 et C-04)
+| # | Hypothèse | Contrat |
+|---|---|---|
+| H1 | `silver_releve(compteur_id, mesure_ts, index_kwh, puissance_kw, tension_v, est_impute)`, avec la clé métier (`compteur_id`, `mesure_ts`) | C-04 |
+| H2 | Pas fixe de 15 min, aligné sur :00, :15, :30 et :45 ; `mesure_ts` (UTC) = **début** du pas | C-02 |
+| H3 | `puissance_kw` = puissance active **moyenne** sur le pas, donc énergie du pas = `puissance_kw × 0,25 h` | C-02 |
+| H4 | `silver_compteur(compteur_id, poste_id, client_pseudo_id, date_mise_service, date_resiliation)` : le contrat actif est déjà dénormalisé | C-03, C-04 |
+| H5 | `silver_client(client_pseudo_id, type_client)`, sans donnée personnelle ; `silver_poste(poste_id, poste_nom, secteur, capacite_kva, latitude, longitude, date_mise_service)` | C-03, C-04 |
+| H6 | `capacite_kw = capacite_kva × 0,9` (facteur de puissance supposé, paramétrable) | C-03 |
 
 ### Principes
-- **Charge d'un poste** = somme des puissances de ses compteurs **au même pas de temps** (par exemple 15 min), **puis** maximum sur l'heure. Le maximum d'une somme n'est pas la somme des maximums : on ne somme jamais des `puissance_max` de compteurs.
-- **Taux de charge** = charge / capacité du poste. C'est un ratio **non additif** : on le recalcule à chaque niveau d'agrégation au lieu de le sommer ou de le moyenner.
-- **Surcharge** (proposition) : une heure est en surcharge si `taux_charge_max_pct ≥ 100`. Le seuil d'alerte est de 90 %. Les seuils sont paramétrables et à valider avec l'encadrant.
-- **Tranches horaires** (proposition calquée sur un découpage tarifaire de type ONEE, à confirmer) : `creuse` 22 h–7 h, `pleine` 7 h–18 h, `pointe` 18 h–22 h. La tranche est calculée en heure locale (Africa/Casablanca).
+- **Charge d'un poste** = somme des puissances de ses compteurs **au même pas de temps**, **puis** maximum sur l'heure. Le maximum d'une somme n'est pas la somme des maximums : on ne somme jamais des `puissance_max` de compteurs.
+- **Taux de charge** = charge / capacité du poste. C'est un ratio **non additif** : il n'est jamais sommé ni moyenné.
+- **Surcharge** (proposition) : un pas est en surcharge si le taux de charge est ≥ 100 % ; une heure est en surcharge si son taux maximal est ≥ 100 % ; l'alerte se déclenche à 90 %. Les seuils sont paramétrables (`--seuil-surcharge`, `--seuil-alerte`), à valider avec l'encadrant.
+- **Tranches horaires** (proposition de type ONEE, à confirmer) : `creuse` 22 h–7 h, `pleine` 7 h–18 h, `pointe` 18 h–22 h, en **heure locale** `Africa/Casablanca`. ⚠️ Le Maroc est en **UTC+0 permanent depuis le 20/09/2026** (décret n° 2.26.530). La JVM doit embarquer une **tzdata ≥ 2026c** ; sinon, toutes les heures locales sont décalées d'une heure. `analytics.build` affiche un avertissement dans ce cas.
 - Aucune donnée personnelle en Gold. Le seul niveau client est `gold_profil_conso_client`, indexé par `client_pseudo_id` : c'est la cible de la démo d'effacement RGPD.
 
 ### Dimensions
-| Table | Grain | Colonnes principales |
+| Table | Grain | Colonnes |
 |---|---|---|
 | `gold_dim_poste` | 1 ligne par poste | `poste_id`, `poste_nom`, `secteur`, `capacite_kva`, `capacite_kw`, `latitude`, `longitude`, `date_mise_service` |
-| `gold_dim_temps` | 1 ligne par heure | `heure_ts` (UTC), `heure_locale`, `date`, `heure`, `tranche_horaire`, `jour_semaine`, `est_weekend`, `est_ferie`, `mois`, `saison` |
-| `gold_dim_type_client` | 1 ligne par type | `type_client` (`residentiel`, `commercial`, `industriel`), `libelle` |
+| `gold_dim_temps` | 1 ligne par heure UTC | `heure_ts` (UTC), `heure_locale`, `date` (locale), `heure` (locale), `tranche_horaire`, `jour_semaine` (1 = lundi), `est_weekend` (samedi, dimanche), `est_ferie` (fériés civils fixes ; les fêtes religieuses ne sont pas gérées), `mois`, `saison` |
+
+`gold_dim_type_client` n'est pas créée : `type_client` (3 valeurs) est une colonne des faits. On la créera si Power BI en a besoin.
 
 ### Faits
-| Table | Grain | Mesures |
+| Table | Grain | Colonnes |
 |---|---|---|
-| `gold_fact_conso_horaire` | poste × type_client × heure | `energie_kwh` (Σ), `puissance_max_kw` (max de la somme synchrone du segment), `puissance_moy_kw`, `nb_compteurs_actifs`, `nb_releves`, `taux_completude_pct` |
-| `gold_fact_charge_poste_horaire` | poste × heure | `energie_kwh`, `charge_max_kw`, `charge_moy_kw`, `capacite_kw`, `taux_charge_max_pct`, `taux_charge_moy_pct`, `est_surcharge`, `est_alerte`, `duree_surcharge_min` |
-| `gold_fact_surcharge` | 1 ligne par épisode de surcharge | `poste_id`, `debut_ts`, `fin_ts`, `duree_min`, `taux_charge_pic_pct`, `energie_excedentaire_kwh` |
-| `gold_profil_conso_client` | client × jour_semaine × heure | `client_pseudo_id`, `type_client`, `conso_moy_kwh`, `puissance_max_kw` (profil de consommation, **effaçable**) |
+| `gold_fact_conso_horaire` | poste × type_client × heure | `date`, `energie_kwh`, `puissance_max_kw` (max de la somme synchrone du segment), `puissance_moy_kw`, `nb_compteurs_actifs`, `nb_releves`, `nb_releves_imputes`, `taux_completude_pct` (par rapport aux compteurs en service) |
+| `gold_fact_charge_poste_horaire` | poste × heure | `date`, `energie_kwh`, `charge_max_kw`, `charge_moy_kw`, `capacite_kw`, `taux_charge_max_pct`, `taux_charge_moy_pct`, `est_surcharge`, `est_alerte`, `duree_surcharge_min` |
+| `gold_fact_surcharge` | 1 ligne par épisode (pas consécutifs en surcharge) | `surcharge_id`, `poste_id`, `debut_ts`, `fin_ts`, `date` et `tranche_horaire` (du début), `duree_min`, `taux_charge_pic_pct`, `energie_excedentaire_kwh` |
+| `gold_profil_conso_client` | client × jour_semaine × heure locale | `client_pseudo_id`, `type_client`, `conso_moy_kwh`, `puissance_max_kw`, `nb_heures_observees` (profil **effaçable**) |
 
 ### Cube : `gold_cube_charge`
-- Axes : **poste × secteur × tranche_horaire × type_client** (+ `date` en axe de temps).
-- Calcul en Spark SQL avec `GROUP BY date, CUBE(secteur, poste_id, tranche_horaire, type_client)` (ou `GROUPING SETS` pour élaguer les combinaisons inutiles, sachant que `poste_id` appartient à un seul secteur). La colonne `grouping_id()` indique le niveau d'agrégation.
-- Mesures et règle d'agrégation :
+- Axes : **secteur > poste** (hiérarchie) × **tranche_horaire** × **type_client**, par **date** locale.
+- `GROUP BY date, ROLLUP(secteur, poste_id), CUBE(tranche_horaire, type_client)` donne **12 ensembles de regroupement par jour** (3 niveaux géographiques × 4). Un `CUBE` complet en donnerait 16, dont 4 redondants, puisqu'un poste appartient à un seul secteur.
+- `niveau_id` (4 bits, 1 = axe agrégé, dans l'ordre secteur, poste, tranche, type) et `niveau_agregation` (par exemple `secteur x poste x tranche`, ou `total`) indiquent le niveau de chaque ligne.
 
 | Mesure | Agrégation | Remarque |
 |---|---|---|
-| Énergie consommée `energie_kwh` | SUM | additive |
-| Puissance max `puissance_max_kw` | MAX | semi-additive (n'a de sens qu'au grain où elle a été calculée) |
-| Taux de charge du poste `taux_charge_max_pct` | recalculé (MAX sur les heures, au niveau du poste) | non additif ; NULL quand `type_client` est détaillé, car la capacité est celle du poste entier |
-| Nombre d'heures en surcharge `nb_heures_surcharge` | SUM | additive |
-| Nombre d'épisodes de surcharge `nb_surcharges` | COUNT | sur `gold_fact_surcharge` |
-| Nombre de compteurs actifs `nb_compteurs_actifs` | MAX sur la période | semi-additif |
+| `energie_kwh` | SUM | additive ; le total du cube est égal au total des faits (contrôle `cube_total`) |
+| `puissance_max_kw` | MAX | type agrégé : charge max (synchrone) d'un **poste** ; type détaillé : max d'un segment poste × type. Au-dessus du poste, c'est le pic du poste le plus chargé, et non la pointe simultanée du secteur |
+| `taux_charge_max_pct` | MAX des taux horaires des postes | non additif ; NULL si `type_client` est détaillé (la capacité est celle du poste entier) |
+| `nb_heures_surcharge`, `nb_heures_alerte` | SUM d'heures-poste | NULL si `type_client` est détaillé |
+| `nb_surcharges` | COUNT d'épisodes commencés dans la cellule | NULL si `type_client` est détaillé |
 
-- Requêtes types livrées en phase 5 : top 10 des postes par taux de charge en pointe ; énergie par secteur × type de client ; heures de surcharge par tranche horaire ; évolution journalière.
+`nb_compteurs_actifs` n'est **pas** dans le cube : ni SUM ni MAX ne donne un résultat juste au-dessus du grain. Il reste disponible dans `gold_fact_conso_horaire`.
+
+Requêtes types (`analytics/cube/requetes_types.sql`) : top 10 des postes en pointe, énergie par secteur × type de client, surcharges par tranche, évolution journalière, détail des épisodes.
+
+### Écriture et rejeu (Kappa)
+Les faits et `gold_dim_temps` sont écrits en Delta avec `replaceWhere` sur la fenêtre `[--date-debut, --date-fin[` : rejouer une fenêtre est **idempotent**. `gold_dim_poste` est réécrite entièrement. Le cube est recalculé sur tout l'historique persisté.
 
 ### Points ouverts
-1. Capacité en kVA ou en kW, et facteur de puissance supposé (C-03).
+1. Capacité en kVA ou en kW, et facteur de puissance (H6, C-03).
 2. Seuils de surcharge et d'alerte (encadrant).
-3. Tranches horaires (encadrant ou hypothèse documentée).
-4. Pas de temps des relevés (C-02).
-5. Traitement des valeurs imputées par Silver dans les mesures (les exclure ou les marquer).
+3. Tranches horaires (encadrant), et leur sens depuis le passage à UTC+0.
+4. Pas des relevés, sens de `mesure_ts` et de `puissance_kw` (H2, H3, C-02).
+5. Valeurs imputées par Silver : comptées dans les mesures, mais tracées par `nb_releves_imputes`.
+6. Énergie calculée par `puissance × pas` ou par différence d'index : il vaudrait mieux que Silver fournisse `energie_kwh` à partir des index (à discuter pour C-04).
+7. **tzdata du runtime Fabric** : vérifier qu'elle est ≥ 2026c (risque R-11).
+8. `gold_profil_conso_client` est recalculé sur la seule fenêtre traitée. Pour un profil sur tout l'historique, il faudra le recalculer à partir d'un fait client horaire (à décider en phase 9).
+9. Un pas manquant coupe un épisode de surcharge, et un épisode à cheval sur deux fenêtres est coupé en deux.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
 | 2026-12-10 | Brouillon initial | B | n/a |
+| 2026-12-10 | Implémentation sur mocks : hypothèses H1 à H6 ; ROLLUP + CUBE (12 ensembles) ; mesures du cube précisées ; `nb_compteurs_actifs` retiré du cube ; `gold_dim_type_client` non créée ; fuseau UTC+0 depuis le 20/09/2026 | B | n/a |
 
 ---
 
