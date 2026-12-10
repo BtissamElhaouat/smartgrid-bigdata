@@ -26,7 +26,7 @@ Les mocks (`analytics/mocks/generer.py`) produisent des vues `silver_*` qui port
 - [x] `analytics/cube/gold_cube_charge.sql` (`ROLLUP` + `CUBE`) et `analytics/cube/requetes_types.sql` (5 requêtes).
 - [x] `analytics/build.py` : point d'entrée unique (construction, contrôles, écriture Delta ou affichage).
 - [x] `analytics/gold/controles.py` : conservation de l'énergie (Silver → faits → cube), capacités, postes référencés. Un échec donne le code de retour 2.
-- [x] `analytics/tests/` : 35 tests pytest.
+- [x] `analytics/tests/` : 34 tests pytest.
 - [ ] Branchement sur la vraie Silver (après le gel de C-04).
 - [ ] Écriture Delta testée sur Fabric (notebook) ; vérification de la tzdata de la JVM Fabric.
 - [ ] P-01 validé avec A.
@@ -59,9 +59,9 @@ Codes de retour : `0` succès, `1` erreur technique, `2` contrôle de cohérence
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu |
 |---|---|---|---|
-| Suite complète | `python -m pytest analytics/tests` | tout passe | **35 réussis**, en local sur Windows (10 déc.) et depuis un clone vierge (10 déc.) |
+| Suite complète | `python -m pytest analytics/tests` | tout passe | **34 réussis**, en local sur Windows et depuis un clone vierge (10 déc., environ 4 min) |
 | Style | `ruff check analytics && ruff format --check analytics` | aucune remarque | OK (10 déc.) |
-| Exécution sur mocks | `python -m analytics.build --source mock` | code 0, 5 contrôles OK | code 0 ; 257 781 kWh conservés de Silver au cube ; 8 épisodes de surcharge, tous sur P001 (10 déc.) |
+| Exécution sur mocks | `python -m analytics.build --source mock` | code 0, 5 contrôles OK | code 0 ; 257 825 kWh conservés de Silver au cube ; 10 épisodes de surcharge, tous sur P001 et tous en pointe ; cube de 1 960 lignes (clone vierge, 10 déc.) |
 
 Ce que les tests vérifient :
 - **Dimension temps** : une ligne par heure ; tranches calculées en heure locale ; jour de la semaine, week-end, férié, saison ; date locale ≠ date UTC ; la JVM connaît le passage à UTC+0.
