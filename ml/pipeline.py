@@ -115,10 +115,15 @@ def _ecrire_resultats(
     LOG.info("ml_results écrit (%d instant(s) de scoring)", len(instants))
 
 
+def utilise_delta(args: argparse.Namespace) -> bool:
+    """Delta est nécessaire pour écrire ml_results, mais aussi pour LIRE la Gold en Delta."""
+    return args.sortie == "delta" or (args.source == "gold" and bool(args.chemin_delta))
+
+
 def executer(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
     params = ParametresML(etiquettes={"source": args.source})
-    spark = obtenir_spark("ml", delta=args.sortie == "delta")
+    spark = obtenir_spark("ml", delta=utilise_delta(args))
     preparer_gold(spark, args)
     if not args.sans_mlflow:
         LOG.info("suivi MLflow : %s", configurer_mlflow(params.experience))

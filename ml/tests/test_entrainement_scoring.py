@@ -13,7 +13,7 @@ from ml import suivi
 from ml.config import ParametresML
 from ml.entrainement import decouper, entrainer
 from ml.features import FEATURES, cibles_historiques, construire_features
-from ml.pipeline import main
+from ml.pipeline import _arguments, main, utilise_delta
 from ml.scoring import COLONNES_ML_RESULTS, instants_scoring, scorer
 
 PARAMS = ParametresML(jours_validation=2, jours_test=2, gbt_iterations=10)
@@ -134,3 +134,17 @@ def test_pipeline_historique_insuffisant_renvoie_2(spark):
         )
         == 2
     )
+
+
+@pytest.mark.parametrize(
+    ("argv", "attendu"),
+    [
+        (["--source", "mock"], False),
+        (["--source", "mock", "--sortie", "delta"], True),
+        # Entraînement Airflow : lecture de la Gold en Delta, sortie console (bug du 11/12).
+        (["--source", "gold", "--chemin-delta", "/d", "--etape", "entrainement"], True),
+        (["--source", "gold"], False),  # tables du catalogue
+    ],
+)
+def test_delta_active_aussi_pour_lire_la_gold(argv, attendu):
+    assert utilise_delta(_arguments(argv)) is attendu
