@@ -1,0 +1,20 @@
+# Image de TEST de B : vérifie que les DAG se chargent dans un vrai Airflow (phase 7).
+# Ce n'est pas le service Airflow du projet : celui-ci est déclaré par A dans le Compose (C-01).
+#
+#   docker build -t smartgrid-b-airflow-tests -f orchestration/docker/Dockerfile.tests orchestration
+#   docker run --rm -v "<dépôt>:/work" smartgrid-b-airflow-tests
+FROM python:3.11-slim-bookworm
+
+ARG AIRFLOW_VERSION=3.4.0
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --default-timeout=120 --retries 10 "apache-airflow==${AIRFLOW_VERSION}" pytest \
+      --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-3.11.txt"
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONIOENCODING=utf-8 \
+    AIRFLOW_HOME=/tmp/airflow \
+    AIRFLOW__CORE__LOAD_EXAMPLES=False \
+    AIRFLOW__CORE__DAGS_FOLDER=/work/orchestration/dags \
+    AIRFLOW__CORE__PLUGINS_FOLDER=/work/orchestration/plugins
+WORKDIR /work
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "orchestration/tests"]

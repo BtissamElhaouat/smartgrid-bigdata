@@ -1,0 +1,3 @@
+# Le paquet smartgrid ne déclare aucun plugin Airflow : les DAG l'importent comme module.
+# On évite ainsi que le gestionnaire de plugins le charge fichier par fichier.
+smartgrid
