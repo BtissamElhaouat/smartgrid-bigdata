@@ -364,7 +364,7 @@ Les faits et `gold_dim_temps` sont écrits en Delta avec `replaceWhere` sur la f
 4. Pas des relevés, sens de `mesure_ts` et de `puissance_kw` (H2, H3, C-02).
 5. Valeurs imputées par Silver : comptées dans les mesures, mais tracées par `nb_releves_imputes`.
 6. Énergie calculée par `puissance × pas` ou par différence d'index : il vaudrait mieux que Silver fournisse `energie_kwh` à partir des index (à discuter pour C-04).
-7. **tzdata du runtime Fabric** : vérifier qu'elle est ≥ 2026c (risque R-11).
+7. **tzdata de la JVM qui exécute la Gold** (image Spark du Compose en plan B, ou runtime Fabric) : vérifier qu'elle est ≥ 2026c avec `python -m analytics.verifier_fuseau` (risque R-11).
 8. `gold_profil_conso_client` est recalculé sur la seule fenêtre traitée. Pour un profil sur tout l'historique, il faudra le recalculer à partir d'un fait client horaire (à décider en phase 9).
 9. Un pas manquant coupe un épisode de surcharge, et un épisode à cheval sur deux fenêtres est coupé en deux.
 
