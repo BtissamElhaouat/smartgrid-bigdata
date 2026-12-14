@@ -8,7 +8,7 @@
 | Appui | B (Btissam) |
 | Branche(s) | `feat/a-phase1-infrastructure` |
 | Créneau prévu | S1 (10–11 déc.) (voir [planning.md](../planning.md)) |
-| Statut | À faire |
+| Statut | En relecture |
 
 ## 1. Objectif
 Démarrer l'infrastructure locale (Docker Compose avec profils) et le workspace Fabric ; tester l'accès à l'essai Fabric (go/no-go le 11 déc. à 18 h).
@@ -19,29 +19,33 @@ Démarrer l'infrastructure locale (Docker Compose avec profils) et le workspace 
 | n/a | n/a |  |
 
 ## 3. Livrables
-- [ ] `docker-compose.yml` (profils)
-- [ ] `.env.example`
-- [ ] `Makefile`
-- [ ] `README.md` (démarrage)
-- [ ] Workspace et Lakehouse Fabric créés, ou bascule plan B consignée (D-003)
+- [x] `docker-compose.yml` (profils)
+- [x] `.env.example`
+- [x] `Makefile`
+- [x] `README.md` (démarrage)
+- [x] Bascule plan B consignée (D-003, PR #4)
 - [ ] Contrat **C-01** figé
 
 ## 4. Comment lancer
 Depuis un clone vierge :
 ```bash
-cp .env.example .env
-make up            # à définir par A
-docker compose ps
+python infra/preparer_env.py          # crée .env avec des secrets locaux
+docker compose --profile base up -d   # profils et détails : README.md
+docker compose --profile base ps
 ```
 
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
-| Services démarrés | `docker compose ps` | tous les services `healthy` |  |
-| Accès Fabric | `notebook de test dans le workspace` | écriture et lecture d'une table Delta |  |
+| Services démarrés | `docker compose ps` avec les 5 profils | services en marche, `healthy` quand un contrôle existe | OK (14/12) |
+| Générateur en réel | `reference --postgres`, `muter`, `publier`, `direct --sink kafka` | tables chargées, messages dans Kafka | OK : 20 postes, 400 clients, 38 285 relevés publiés (14/12) |
+| Chaîne Kafka, Delta, MLflow | `python -m infra.verifier_stack` dans Spark | trois contrôles OK | OK : 39 871 messages relus depuis Delta (14/12) |
+| Supervision | cibles Prometheus, santé Grafana et Airflow | toutes en marche | OK (14/12) |
+| Tests automatiques | `python -m pytest infra/tests` | tout réussi | 6 réussis (14/12) |
+| Accès Fabric | `notebook de test dans le workspace` | écriture et lecture d'une table Delta | échec : Spark bloqué (D-003) |
 
 ## 6. Décisions et contrats produits
-C-01 (figé), D-003 (go/no-go Fabric). Voir [decisions.md](../decisions.md).
+C-01 (proposé, à valider par B), D-003 (plan B). Voir [decisions.md](../decisions.md).
 
 ## 7. Ce que chacun doit savoir expliquer à l'oral
 **Le responsable :**
@@ -64,3 +68,6 @@ C-01 (figé), D-003 (go/no-go Fabric). Voir [decisions.md](../decisions.md).
 ## 9. Journal
 | Date | Événement, problème ou décision |
 |---|---|
+| 2026-12-14 | Images officielles MinIO plus publiées : image Chainguard figée par empreinte. |
+| 2026-12-14 | MLflow tué faute de mémoire avec 4 processus : 1 processus, limite 1,5 Go. |
+| 2026-12-14 | Docker Desktop dispose d'environ 10 Go sur ce PC : lancer seulement les profils utiles. |

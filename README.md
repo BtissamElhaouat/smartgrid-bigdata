@@ -1,0 +1,58 @@
+# Compteurs électriques intelligents (projet BigData, EMSI)
+
+Prévision de charge à 24 h et détection de surcharge des postes de distribution. Architecture Kappa et médaillon, exécutée en local (plan B, `docs/decisions.md` D-003).
+
+## Démarrer (PowerShell, depuis la racine)
+
+Prérequis : Docker Desktop, Python 3.11.
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python -m pip install -r ingestion/requirements.txt
+.venv\Scripts\python infra/preparer_env.py
+docker compose --profile base up -d
+```
+
+## Profils
+
+Rien ne démarre sans profil. Les profils se cumulent : `--profile base --profile lac`.
+
+| Profil | Services | Adresses (PC hôte uniquement) |
+|---|---|---|
+| `base` | Postgres, Kafka, Debezium | `127.0.0.1:5432`, `127.0.0.1:9092`, http://localhost:8083 |
+| `lac` | MinIO, Spark | http://localhost:9001 (console MinIO) |
+| `ml` | MinIO, MLflow | http://localhost:5000 |
+| `orchestration` | Postgres, Airflow, Pushgateway | http://localhost:8080 |
+| `supervision` | Prometheus, Grafana, Pushgateway | http://localhost:9090, http://localhost:3000 |
+
+Identifiants : dans `.env` (créé par `infra/preparer_env.py`, jamais commité). Utilisateur `admin` pour Grafana et Airflow.
+
+Docker Desktop n'a pas toute la RAM du PC : ne lancez que les profils utiles.
+
+## Spark
+
+Les jobs tournent dans le conteneur, où le dépôt est monté sur `/work` :
+
+```powershell
+docker compose --profile lac exec spark python -m analytics.verifier_fuseau
+```
+
+## Vérifier la pile
+
+Avec les profils `base`, `lac` et `ml` démarrés, et après au moins un envoi du générateur vers Kafka :
+
+```powershell
+docker compose --profile base --profile lac --profile ml exec spark python -m infra.verifier_stack
+```
+
+## Arrêter
+
+```powershell
+docker compose --profile base --profile lac --profile ml --profile orchestration --profile supervision down
+```
+
+Ajouter `-v` efface aussi les données des volumes.
+
+## Données
+
+Générateur : voir [ingestion/README.md](ingestion/README.md). Contrats d'interface : [docs/decisions.md](docs/decisions.md).

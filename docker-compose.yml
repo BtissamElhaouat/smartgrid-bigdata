@@ -29,7 +29,7 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_LISTENERS: INTERNE://:19092,HOTE://:9092,CONTROLEUR://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:19092,HOTE://localhost:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:19092,HOTE://127.0.0.1:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNE:PLAINTEXT,HOTE:PLAINTEXT,CONTROLEUR:PLAINTEXT
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLEUR
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNE
@@ -136,14 +136,20 @@ services:
       - --host=0.0.0.0
       - --backend-store-uri=sqlite:////mlflow/mlflow.db
       - --artifacts-destination=s3://mlflow
+      - --workers=1
     environment:
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       MLFLOW_SERVER_ALLOWED_HOSTS: mlflow:5000,localhost:5000,127.0.0.1:5000
     ports: ["127.0.0.1:5000:5000"]
     volumes: ["mlflow:/mlflow"]
-    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      retries: 30
+    mem_limit: 1536m
 
   airflow:
     image: apache/airflow:2.10.5-python3.11

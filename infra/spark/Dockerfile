@@ -22,6 +22,7 @@ ADD ${MAVEN}/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar ${
 
 COPY spark-defaults.conf /etc/spark/spark-defaults.conf
 ENV SPARK_CONF_DIR=/etc/spark \
+    GIT_PYTHON_REFRESH=quiet \
     PYTHONUNBUFFERED=1 \
     PYTHONIOENCODING=utf-8
 WORKDIR /work

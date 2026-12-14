@@ -91,13 +91,27 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 1 (11 déc.) |
-| Statut | **À figer** |
+| Statut | **Proposé** par A (14/12), à valider par B |
 | Emplacement de référence | `docker-compose.yml`, `.env.example` |
 
-### Contenu attendu (à remplir par A)
+### Contenu proposé par A
 | Service | Image et version | Port(s) hôte | Profil Compose | Variables d'environnement | Volume(s) |
 |---|---|---|---|---|---|
-| … | | | | | |
+| postgres (`wal_level=logical`) | postgres:16-alpine | 5432 | base, orchestration | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | postgres |
+| kafka (KRaft), kafka-init | apache/kafka:3.9.1 | 9092 (`kafka:19092` entre conteneurs) | base | | kafka |
+| connect (Debezium) | quay.io/debezium/connect:3.0.8.Final | 8083 | base | | |
+| minio, minio-init | cgr.dev/chainguard/minio (empreinte) | 9000, 9001 | lac, ml | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | minio |
+| spark | `infra/spark/` (Spark 3.5.3, Delta 3.2.1) | aucun | lac | `PSEUDONYME_SEL` | dépôt sur `/work` |
+| mlflow | `infra/mlflow/` (MLflow 3.18.1) | 5000 | ml | | mlflow |
+| airflow | apache/airflow:2.10.5-python3.11 | 8080 | orchestration | `AIRFLOW_ADMIN_PASSWORD`, `AIRFLOW_FERNET_KEY`, `AIRFLOW_SECRET_KEY` | `orchestration/dags`, `orchestration/plugins` |
+| prometheus | prom/prometheus:v3.5.0 | 9090 | supervision | | prometheus |
+| grafana | grafana/grafana:11.6.0 | 3000 | supervision | `GRAFANA_ADMIN_PASSWORD` | grafana |
+| pushgateway | prom/pushgateway:v1.11.1 | 9091 | supervision, orchestration | | |
+| statsd-exporter | prom/statsd-exporter:v0.28.0 | 9102 | supervision, orchestration | | |
+
+- Buckets MinIO : `lake` (Delta : `s3a://lake/...`) et `mlflow`. Dans le conteneur Spark : `MLFLOW_TRACKING_URI=http://mlflow:5000`, `KAFKA_BOOTSTRAP_SERVERS=kafka:19092`.
+- Les images officielles `minio/minio` ne sont plus publiées : image Chainguard figée par empreinte.
+- Superset n'est pas encore déclaré (secours de Power BI, D-007). Le lancement de Spark depuis Airflow reste à définir (C-05).
 
 ### Besoins exprimés par B
 - **Airflow** (webserver + scheduler, en LocalExecutor pour économiser la RAM). `orchestration/dags/` est monté sur `/opt/airflow/dags` et `orchestration/plugins/` sur `/opt/airflow/plugins`. Profil proposé : `orchestration`.
