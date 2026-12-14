@@ -1,0 +1,221 @@
+# Plan B local (decisions.md, D-003). Rien ne démarre sans profil :
+#   base (Postgres, Kafka, Debezium), lac (MinIO, Spark), ml (MLflow), orchestration (Airflow),
+#   supervision (Prometheus, Grafana). Exemple : docker compose --profile base --profile lac up -d
+name: smartgrid
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    profiles: [base, orchestration]
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+    mem_limit: 512m
+
+  kafka:
+    image: apache/kafka:3.9.1
+    profiles: [base]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNE://:19092,HOTE://:9092,CONTROLEUR://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:19092,HOTE://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNE:PLAINTEXT,HOTE:PLAINTEXT,CONTROLEUR:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLEUR
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNE
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports: ["127.0.0.1:9092:9092"]
+    volumes: ["kafka:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 >/dev/null"]
+      interval: 10s
+      retries: 20
+    mem_limit: 1g
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    profiles: [base]
+    depends_on:
+      kafka: {condition: service_healthy}
+    # C-02 : topic des relevés, rétention illimitée pour le rejeu Kappa
+    command:
+      - /opt/kafka/bin/kafka-topics.sh
+      - --bootstrap-server=kafka:19092
+      - --create
+      - --if-not-exists
+      - --topic=releve
+      - --partitions=3
+      - --replication-factor=1
+      - --config=retention.ms=-1
+
+  connect:
+    image: quay.io/debezium/connect:3.0.8.Final
+    profiles: [base]
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      BOOTSTRAP_SERVERS: kafka:19092
+      GROUP_ID: smartgrid-connect
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      HEAP_OPTS: -Xms256m -Xmx768m
+    ports: ["127.0.0.1:8083:8083"]
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/connectors"]
+      interval: 10s
+      retries: 30
+    mem_limit: 1200m
+
+  minio:
+    # Les images officielles minio/minio ne sont plus publiées : image Chainguard, figée par empreinte.
+    image: cgr.dev/chainguard/minio@sha256:c2da7de9155fc37e534ed3d41c985483d337edea0f2b5e7f99bca4fb8fd95773
+    profiles: [lac, ml]
+    command: ["server", "/data", "--console-address", ":9001"]
+    user: "0"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    volumes: ["minio:/data"]
+    mem_limit: 768m
+
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:d35ffe2eb2cd7db315db55d3f2a2ced6920174cdf64f0ebe7548d0fb43b775de
+    profiles: [lac, ml]
+    depends_on: [minio]
+    restart: on-failure:10
+    environment:
+      MC_HOST_local: http://${MINIO_ROOT_USER}:${MINIO_ROOT_PASSWORD}@minio:9000
+    command: ["mb", "--ignore-existing", "local/lake", "local/mlflow"]
+
+  spark:
+    build: ./infra/spark
+    image: smartgrid-spark:3.5
+    profiles: [lac]
+    depends_on: [minio]
+    command: ["sleep", "infinity"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      SPARK_DRIVER_MEMORY: 2g
+      SPARK_MASTER: local[2]
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PSEUDONYME_SEL: ${PSEUDONYME_SEL:?}
+    volumes: [".:/work"]
+    mem_limit: 4g
+
+  mlflow:
+    build: ./infra/mlflow
+    image: smartgrid-mlflow:3.18.1
+    profiles: [ml]
+    depends_on: [minio]
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --backend-store-uri=sqlite:////mlflow/mlflow.db
+      - --artifacts-destination=s3://mlflow
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      MLFLOW_SERVER_ALLOWED_HOSTS: mlflow:5000,localhost:5000,127.0.0.1:5000
+    ports: ["127.0.0.1:5000:5000"]
+    volumes: ["mlflow:/mlflow"]
+    mem_limit: 1g
+
+  airflow:
+    image: apache/airflow:2.10.5-python3.11
+    profiles: [orchestration]
+    depends_on:
+      postgres: {condition: service_healthy}
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        airflow db migrate &&
+        airflow users create --role Admin --username admin --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+          --firstname Admin --lastname Local --email admin@example.com &&
+        (airflow scheduler &) &&
+        exec airflow webserver
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?}
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?}
+      AIRFLOW__WEBSERVER__WORKERS: "2"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/airflow
+      AIRFLOW__METRICS__STATSD_ON: "true"
+      AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
+      AIRFLOW__METRICS__STATSD_PORT: "9125"
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ./orchestration/dags:/opt/airflow/dags
+      - ./orchestration/plugins:/opt/airflow/plugins
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
+      interval: 15s
+      retries: 30
+    mem_limit: 2g
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [supervision]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus:/prometheus
+    mem_limit: 512m
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    profiles: [supervision]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana:/var/lib/grafana
+    mem_limit: 512m
+
+  pushgateway:
+    image: prom/pushgateway:v1.11.1
+    profiles: [supervision, orchestration]
+    ports: ["127.0.0.1:9091:9091"]
+    mem_limit: 128m
+
+  statsd-exporter:
+    image: prom/statsd-exporter:v0.28.0
+    profiles: [supervision, orchestration]
+    ports: ["127.0.0.1:9102:9102"]
+    mem_limit: 128m
+
+volumes:
+  postgres:
+  kafka:
+  minio:
+  mlflow:
+  prometheus:
+  grafana:

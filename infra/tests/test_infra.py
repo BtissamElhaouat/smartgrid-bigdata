@@ -1,0 +1,70 @@
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from infra.preparer_env import preparer
+
+ROOT = Path(__file__).resolve().parents[2]
+TEXT = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+SERVICES = yaml.safe_load(TEXT)["services"]
+EXAMPLE = (ROOT / ".env.example").read_text(encoding="utf-8")
+
+
+def test_expected_services_and_profiles():
+    assert set(SERVICES) == {
+        "postgres",
+        "kafka",
+        "kafka-init",
+        "connect",
+        "minio",
+        "minio-init",
+        "spark",
+        "mlflow",
+        "airflow",
+        "prometheus",
+        "grafana",
+        "pushgateway",
+        "statsd-exporter",
+    }
+    assert all(service.get("profiles") for service in SERVICES.values())
+
+
+def test_ports_are_only_open_on_this_machine():
+    for name, service in SERVICES.items():
+        for port in service.get("ports", []):
+            assert str(port).startswith("127.0.0.1:"), (name, port)
+
+
+def test_images_are_pinned():
+    for name, service in SERVICES.items():
+        image = service.get("image")
+        if image and "build" not in service:
+            assert "@sha256:" in image or (
+                ":" in image and not image.endswith(":latest")
+            ), name
+
+
+def test_long_running_services_have_a_memory_limit():
+    for name, service in SERVICES.items():
+        if not name.endswith("-init"):
+            assert service.get("mem_limit"), name
+
+
+def test_every_variable_is_documented():
+    used = set(re.findall(r"(?<!\$)\$\{(\w+)", TEXT))
+    assert used <= set(re.findall(r"^(\w+)=", EXAMPLE, re.MULTILINE))
+
+
+def test_preparer_fills_every_secret_once(tmp_path):
+    target = tmp_path / ".env"
+    preparer(ROOT / ".env.example", target)
+    content = target.read_text(encoding="utf-8")
+    assert "changer_moi" not in content
+    values = dict(line.split("=", 1) for line in content.splitlines() if "=" in line)
+    assert len(values["AIRFLOW_FERNET_KEY"]) == 44
+    assert values["POSTGRES_PASSWORD"] in values["POSTGRES_DSN"]
+    with pytest.raises(FileExistsError):
+        preparer(ROOT / ".env.example", target)
+    assert target.read_text(encoding="utf-8") == content
