@@ -118,15 +118,15 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 2 (12 déc.) |
-| Statut | **À figer** |
+| Statut | **Proposé** par A (11/12), à valider par B |
 | Emplacement de référence | `ingestion/` (schéma JSON), `docs/data_dictionary.md` |
 
-### Contenu attendu (à remplir par A)
-- Nom du topic, nombre de partitions, rétention (elle doit couvrir le rejeu Kappa).
-- Clé du message : identifiant du compteur.
-- Champs JSON : nom, type, unité, nullable, description.
-- Fréquence des relevés (par exemple 15 min), horodatage de l'événement et horodatage d'émission (ils servent à repérer les relevés en retard).
-- Anomalies injectées (liste et taux) : manquants, doublons, index négatifs, retards, pics.
+### Contenu proposé par A
+- Topic `releve`, 3 partitions, rétention illimitée (`retention.ms = -1`) pour le rejeu Kappa ; clé = `compteur_id`.
+- Valeur JSON, aucun champ nul : `compteur_id`, `mesure_ts`, `emission_ts`, `index_kwh`, `puissance_kw`, `tension_v` (types et unités : [data_dictionary.md](data_dictionary.md)).
+- Un relevé par compteur toutes les 15 min, aligné sur :00, :15, :30, :45. `mesure_ts` = **début** du pas ; `puissance_kw` = puissance active **moyenne** ; `index_kwh` = index à la **fin** du pas.
+- Le rattachement au poste passe par la table `compteur` (C-03), pas par l'événement.
+- Anomalies : manquant 0,8 %, doublon 0,5 %, retard 0,5 %, index_incoherent 0,2 %, pic 0,1 %.
 
 ### Besoins exprimés par B (pour la Gold et le ML)
 - `compteur_id` ; horodatage **de mesure** en UTC ; `index_kwh` (cumulatif) ; `puissance_kw` (active, moyenne ou instantanée : à préciser) ; `tension_v`.
@@ -145,11 +145,11 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 2 (12 déc.) |
-| Statut | **À figer** |
+| Statut | **Proposé** par A (11/12), à valider par B |
 | Emplacement de référence | script SQL d'initialisation de Postgres, connecteur Debezium |
 
-### Contenu attendu (à remplir par A)
-Pour chacune des tables `client`, `contrat`, `compteur`, `poste`, `intervention` : colonnes, types, clé primaire, clés étrangères et **champs personnels** (nom, adresse, téléphone, email, CIN fictive…), plus le topic Debezium correspondant.
+### Contenu proposé par A
+Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, types, clés et champs personnels dans [data_dictionary.md](data_dictionary.md) ; définition SQL dans `ingestion/generator/base_postgres.py`. Topics Debezium proposés : `smartgrid.public.<table>`.
 
 ### Besoins exprimés par B
 - `client.type_client` ∈ {`residentiel`, `commercial`, `industriel`} (axe du cube).
@@ -277,6 +277,16 @@ Labels à faible cardinalité uniquement : **pas de `poste_id` ni de `client_id`
 | H4 | `silver_compteur(compteur_id, poste_id, client_pseudo_id, date_mise_service, date_resiliation)` : le contrat actif est déjà dénormalisé | C-03, C-04 |
 | H5 | `silver_client(client_pseudo_id, type_client)`, sans donnée personnelle ; `silver_poste(poste_id, poste_nom, secteur, capacite_kva, latitude, longitude, date_mise_service)` | C-03, C-04 |
 | H6 | `capacite_kw = capacite_kva × 0,9` (facteur de puissance supposé, paramétrable) | C-03 |
+
+### Réponse de A aux hypothèses (11/12)
+| # | Réponse |
+|---|---|
+| H1 | Mêmes noms dans les événements. `est_impute` est ajouté par Silver. |
+| H2 | Confirmée : 15 min alignées, `mesure_ts` = début du pas. |
+| H3 | Confirmée. Une anomalie `pic` fausse volontairement `puissance_kw` : à traiter en Silver (C-04), sinon la Gold voit de courtes fausses surcharges sur tous les postes. |
+| H4 | Silver dénormalisera `compteur` + `contrat` (un contrat par compteur) et pseudonymisera `client_id`. |
+| H5 | Colonnes et valeurs fournies telles quelles par `poste` et `client`. |
+| H6 | Confirmée : le générateur calibre les surcharges avec `capacite_kva × 0,9`. |
 
 ### Principes
 - **Charge d'un poste** = somme des puissances de ses compteurs **au même pas de temps**, **puis** maximum sur l'heure. Le maximum d'une somme n'est pas la somme des maximums : on ne somme jamais des `puissance_max` de compteurs.

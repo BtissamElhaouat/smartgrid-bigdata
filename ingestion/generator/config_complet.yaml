@@ -1,0 +1,9 @@
+# Jeu complet : 12 mois, environ 35 millions de relevés, 550 Mo.
+graine: 42
+postes: 20
+compteurs: 1000
+repartition: {residentiel: 0.80, commercial: 0.15, industriel: 0.05}
+debut: 2025-12-01
+fin: 2026-11-30
+taux: {manquant: 0.008, doublon: 0.005, retard: 0.005, index_incoherent: 0.002, pic: 0.001}
+dossier_donnees: data
