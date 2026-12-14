@@ -24,7 +24,7 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
 | P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
-| P-02 | Table `ml_results` | B (info A) | fin phase 6 (15 déc.) | **Proposé** (brouillon ci-dessous) |
+| P-02 | Table `ml_results` | B (info A) | fin phase 6 (15 déc.) | **Proposé** (révisé le 10/12, ci-dessous) |
 
 Les dates suivent le calendrier compressé de [planning.md](planning.md) (rendu le 20 décembre 2026).
 
@@ -350,23 +350,30 @@ Les faits et `gold_dim_temps` sont écrits en Delta avec `replaceWhere` sur la f
 
 ---
 
-## P-02 : Table `ml_results`. BROUILLON (B, pour information de A)
+## P-02 : Table `ml_results`. PROPOSÉ (B, pour information de A)
+
+Produite par `python -m ml.pipeline` (phase 6). Une ligne par poste, par heure prévue et par instant de scoring.
 
 | Colonne | Type | Description |
 |---|---|---|
 | `poste_id` | string | Poste |
-| `cible_ts` | timestamp (UTC) | Heure prévue |
-| `scoring_ts` | timestamp (UTC) | Moment du scoring |
-| `horizon_h` | int | De 1 à 24 |
-| `charge_prevue_kw` | double | Prévision de charge maximale sur l'heure |
-| `taux_charge_prevu_pct` | double | `charge_prevue_kw / capacite_kw` |
-| `est_surcharge_prevue` | boolean | `taux_charge_prevu_pct ≥ seuil` |
-| `charge_reelle_kw` | double, nullable | Rempli a posteriori, pour comparer prévision et réel |
-| `model_name`, `model_version`, `run_id` | string | Traçabilité MLflow |
+| `cible_ts` | timestamp (UTC) | Heure prévue (début de l'heure) |
+| `scoring_ts` | timestamp (UTC) | Instant du scoring ; seules les heures `≤ cible_ts − 24 h` sont lues |
+| `horizon_h` | int | De 1 à 24 (`cible_ts − scoring_ts` + 1 h) |
+| `charge_prevue_kw` | double | Prévision de la charge maximale sur l'heure (`taux_charge_prevu_pct × capacite_kw / 100`) |
+| `taux_charge_prevu_pct` | double | Taux de charge maximal prévu, en % de la capacité |
+| `est_surcharge_prevue` | boolean | `taux_charge_prevu_pct ≥ seuil_decision_pct` |
+| `seuil_decision_pct` | double | Seuil de décision du modèle (choisi par F2 sur la validation, entre 80 et 100 %) |
+| `charge_reelle_kw` | double, nullable | Charge observée ; nulle tant que l'heure n'est pas passée |
+| `taux_charge_reel_pct` | double, nullable | Taux observé ; surcharge réelle si `≥ 100` |
+| `model_name`, `model_version`, `run_id` | string | Traçabilité MLflow (`model_version` = `non-enregistre` si le modèle n'a pas pu être enregistré) |
 
-Clé : (`poste_id`, `cible_ts`, `scoring_ts`). Écriture en append : on garde l'historique des prévisions pour évaluer le modèle en production.
+Clé : (`poste_id`, `cible_ts`, `scoring_ts`). Écriture Delta **idempotente par instant de scoring** (`replaceWhere scoring_ts IN (...)`) : rejouer un scoring remplace ses lignes, les autres instants sont conservés. L'option `--backtest-jours N` ajoute N scorings passés dont le réel est déjà connu, pour le tableau de bord « prévision contre réel ».
+
+Hors contrat : le réel n'est pas mis à jour après coup sur les anciens scorings ; il faut rejoindre `gold_fact_charge_poste_horaire` sur (`poste_id`, `cible_ts` = `heure_ts`).
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
 | 2026-12-10 | Brouillon initial | B | n/a |
+| 2026-12-10 | Ajout de `seuil_decision_pct` et `taux_charge_reel_pct`, écriture idempotente par `scoring_ts`, backtest | B | à valider A |
