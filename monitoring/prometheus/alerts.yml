@@ -1,0 +1,67 @@
+# Alertes de supervision. Seuils de C-06 (fraîcheur, modèle) et règles de A (Bronze, Silver).
+# Les métriques `smartgrid_job_*`, `smartgrid_table_*`, `smartgrid_predictions_*` et `smartgrid_model_*`
+# sont publiées par les DAG de B ; `smartgrid_bronze_*` et `smartgrid_silver_*` par les jobs de A.
+groups:
+  - name: chaine-de-donnees
+    rules:
+      - alert: BronzeInfidele
+        expr: smartgrid_bronze_ecart > 0
+        for: 5m
+        labels: {severity: critique}
+        annotations:
+          summary: "Bronze n'est pas identique à Kafka ({{ $labels.table }})"
+          description: "Écart de {{ $value }} lignes ou doublons ; relancer l'ingestion puis le vérificateur."
+      - alert: BronzeSansNouveauLot
+        expr: time() - smartgrid_bronze_dernier_lot_timestamp_seconds > 1800
+        for: 5m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Aucun lot Bronze depuis plus de 30 minutes"
+      - alert: SilverTauxDeRejetEleve
+        expr: smartgrid_silver_fenetre_taux_rejet > 0.05
+        for: 0m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Plus de 5 % des relevés de la fenêtre sont en quarantaine"
+      - alert: SilverControleEnEchec
+        expr: smartgrid_silver_controle_succes == 0
+        for: 0m
+        labels: {severity: critique}
+        annotations:
+          summary: "Contrôle qualité en échec : {{ $labels.suite }}"
+      - alert: SilverPerime
+        expr: time() - smartgrid_silver_derniere_execution_timestamp_seconds > 21600
+        for: 5m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Silver n'a pas été recalculé depuis plus de 6 heures"
+  - name: orchestration-et-modele
+    rules:
+      - alert: JobEnEchec
+        expr: smartgrid_job_last_status == 0
+        for: 0m
+        labels: {severity: critique}
+        annotations:
+          summary: "Dernière exécution en échec : {{ $labels.dag_id }} / {{ $labels.task_id }}"
+      - alert: GoldPerimee
+        expr: time() - smartgrid_table_max_event_timestamp_seconds{layer="gold"} > 7200
+        for: 5m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Table Gold périmée de plus de 2 h : {{ $labels.table }}"
+      - alert: PredictionsPerimees
+        expr: |
+          (time() - smartgrid_predictions_last_scoring_timestamp_seconds > 7200)
+          or (smartgrid_predictions_horizon_end_timestamp_seconds < time() + 20 * 3600)
+        for: 5m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Prédictions trop anciennes ou horizon trop court ({{ $labels.model_name }})"
+      - alert: ModeleDegrade
+        expr: |
+          smartgrid_model_mae_kw{jeu="production"}
+            > on(model_name, model_version) (1.2 * smartgrid_model_mae_kw{jeu="validation"})
+        for: 5m
+        labels: {severity: avertissement}
+        annotations:
+          summary: "Erreur du modèle en production supérieure de plus de 20 % à la validation"

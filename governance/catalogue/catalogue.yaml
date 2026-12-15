@@ -1,0 +1,529 @@
+# Catalogue des données du projet smartgrid (phase 9, propriétaire : B).
+#
+# Une entrée par table : couche, propriétaire, contrat, sources (lignage), traitement du
+# registre RGPD, colonnes avec leur sensibilité, et la façon d'y effacer un client.
+#
+# Sensibilité d'une colonne :
+#   pii         donnée personnelle directe (nom, CIN, adresse, téléphone, e-mail, client_id)
+#   pseudonyme  identifiant pseudonymisé (HMAC-SHA256 salé) : encore une donnée personnelle
+#   indirect    rattachable à un client par une clé (compteur, contrat, relevé individuel)
+#   agrege      agrégat de plusieurs compteurs (poste, secteur) : non personnel si assez de compteurs
+#   reference   donnée de référence non personnelle (poste, calendrier)
+#   technique   métadonnée technique (horodatage d'ingestion, offset Kafka, version du modèle)
+#
+# Effacement : prédicat SQL d'un DELETE Delta. Variables remplacées par le script
+# governance/rgpd/effacement.py : {client_id}, {client_pseudo_id}, {compteur_id}, {debut}, {fin}.
+# `par_compteur: true` : un DELETE par compteur du client, borné à la période de son contrat.
+
+version: 1
+sensibilites: [pii, pseudonyme, indirect, agrege, reference, technique]
+
+# Traitements du registre (governance/rgpd/registre.md).
+traitements:
+  T-01: Gestion des clients, contrats et compteurs
+  T-02: Collecte et qualité des relevés de consommation
+  T-03: Prévision de charge et détection des surcharges des postes
+  T-04: Profils de consommation des clients
+  T-05: Supervision technique de la plateforme
+
+tables:
+  # ---------------------------------------------------------------- sources (A)
+  - nom: postgres.client
+    couche: source
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    description: Clients et coordonnées (données fictives).
+    effacement: {predicat: "client_id = '{client_id}'", par: A}
+    colonnes:
+      client_id: pii
+      prenom: pii
+      nom: pii
+      cin: pii
+      adresse: pii
+      telephone: pii
+      email: pii
+      type_client: reference
+
+  - nom: postgres.contrat
+    couche: source
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    description: Contrats d'abonnement (un contrat par compteur).
+    effacement: {predicat: "client_id = '{client_id}'", par: A}
+    colonnes:
+      contrat_id: indirect
+      client_id: pii
+      puissance_souscrite_kva: indirect
+      date_debut: indirect
+      date_fin: indirect
+      statut: indirect
+
+  - nom: postgres.compteur
+    couche: source
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    description: Compteurs, rattachés à un contrat et à un poste.
+    colonnes:
+      compteur_id: indirect
+      contrat_id: indirect
+      poste_id: reference
+      date_mise_service: indirect
+      date_resiliation: indirect
+
+  - nom: postgres.poste
+    couche: source
+    proprietaire: A
+    contrat: C-03
+    description: Postes de distribution.
+    colonnes:
+      poste_id: reference
+      poste_nom: reference
+      secteur: reference
+      capacite_kva: reference
+      latitude: reference
+      longitude: reference
+      date_mise_service: reference
+
+  - nom: postgres.intervention
+    couche: source
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    description: Interventions techniques sur les compteurs.
+    colonnes:
+      intervention_id: indirect
+      compteur_id: indirect
+      type_intervention: indirect
+      date_ouverture: indirect
+      date_cloture: indirect
+      statut: indirect
+
+  - nom: kafka.releve
+    couche: source
+    proprietaire: A
+    contrat: C-02
+    traitement: T-02
+    description: >-
+      Relevés de 15 min des compteurs, rétention illimitée pour le rejeu Kappa. Un message
+      ne peut pas être effacé : la liste d'effacement doit être appliquée au rejeu (voir la
+      procédure d'effacement).
+    colonnes:
+      compteur_id: indirect
+      mesure_ts: indirect
+      emission_ts: indirect
+      index_kwh: indirect
+      puissance_kw: indirect
+      tension_v: indirect
+
+  # ---------------------------------------------------------------- Bronze (A)
+  - nom: bronze_kafka_releve
+    couche: bronze
+    proprietaire: A
+    contrat: C-02
+    traitement: T-02
+    sources: [kafka.releve]
+    description: Copie fidèle des relevés, avec le message brut et les métadonnées Kafka.
+    effacement:
+      predicat: "compteur_id = '{compteur_id}' AND mesure_ts >= '{debut}' AND mesure_ts < '{fin}'"
+      par_compteur: true
+      par: A
+    colonnes:
+      cle: indirect
+      valeur_brute: indirect
+      compteur_id: indirect
+      mesure_ts: indirect
+      emission_ts: indirect
+      index_kwh: indirect
+      puissance_kw: indirect
+      tension_v: indirect
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+
+  - nom: bronze_cdc_client
+    couche: bronze
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    sources: [postgres.client]
+    description: >-
+      Historique CDC de la table client : le JSON avant/après contient les données
+      personnelles EN CLAIR. Seule table du lac autorisée à porter des PII.
+    effacement:
+      predicat: "coalesce(get_json_object(apres, '$.client_id'), get_json_object(avant, '$.client_id')) = '{client_id}'"
+      par: A
+    colonnes:
+      cle: pii
+      valeur_brute: pii
+      operation: technique
+      evenement_ts: technique
+      lsn: technique
+      avant: pii
+      apres: pii
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+
+  - nom: bronze_cdc_contrat
+    couche: bronze
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    sources: [postgres.contrat]
+    description: Historique CDC des contrats ; contient client_id en clair.
+    effacement:
+      predicat: "coalesce(get_json_object(apres, '$.client_id'), get_json_object(avant, '$.client_id')) = '{client_id}'"
+      par: A
+    colonnes:
+      cle: indirect
+      valeur_brute: pii
+      operation: technique
+      evenement_ts: technique
+      lsn: technique
+      avant: pii
+      apres: pii
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+
+  - nom: bronze_cdc_compteur
+    couche: bronze
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    sources: [postgres.compteur]
+    description: Historique CDC des compteurs (contrat et poste de rattachement).
+    colonnes: &colonnes_cdc_indirect
+      cle: indirect
+      valeur_brute: indirect
+      operation: technique
+      evenement_ts: technique
+      lsn: technique
+      avant: indirect
+      apres: indirect
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+
+  - nom: bronze_cdc_intervention
+    couche: bronze
+    proprietaire: A
+    contrat: C-03
+    traitement: T-01
+    sources: [postgres.intervention]
+    description: Historique CDC des interventions.
+    colonnes: *colonnes_cdc_indirect
+
+  - nom: bronze_cdc_poste
+    couche: bronze
+    proprietaire: A
+    contrat: C-03
+    sources: [postgres.poste]
+    description: Historique CDC des postes.
+    colonnes:
+      cle: reference
+      valeur_brute: reference
+      operation: technique
+      evenement_ts: technique
+      lsn: technique
+      avant: reference
+      apres: reference
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+
+  # ---------------------------------------------------------------- Silver (A, brouillon C-04)
+  - nom: silver_releve
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-02
+    sources: [bronze_kafka_releve]
+    description: Relevés nettoyés (doublons, index, pics), manquants imputés.
+    effacement:
+      predicat: "compteur_id = '{compteur_id}' AND mesure_ts >= '{debut}' AND mesure_ts < '{fin}'"
+      par_compteur: true
+      par: A
+    colonnes:
+      compteur_id: indirect
+      mesure_ts: indirect
+      index_kwh: indirect
+      puissance_kw: indirect
+      tension_v: indirect
+      est_impute: technique
+
+  - nom: silver_quarantaine_releve
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-02
+    sources: [bronze_kafka_releve]
+    description: Relevés rejetés par les contrôles qualité, avec les colonnes Bronze et le motif (C-04 proposé par A).
+    effacement:
+      predicat: "compteur_id = '{compteur_id}' AND ref_ts >= '{debut}' AND ref_ts < '{fin}'"
+      par_compteur: true
+      par: A
+    colonnes:
+      cle: indirect
+      valeur_brute: indirect
+      compteur_id: indirect
+      mesure_ts: indirect
+      emission_ts: indirect
+      index_kwh: indirect
+      puissance_kw: indirect
+      tension_v: indirect
+      _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+      motif: technique
+      ref_ts: indirect
+      quarantaine_ts: technique
+
+  - nom: silver_compteur
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-01
+    sources: [bronze_cdc_compteur, bronze_cdc_contrat]
+    description: Compteurs avec le contrat actif dénormalisé et le client pseudonymisé.
+    effacement: {predicat: "client_pseudo_id = '{client_pseudo_id}'", par: A}
+    colonnes:
+      compteur_id: indirect
+      poste_id: reference
+      client_pseudo_id: pseudonyme
+      date_mise_service: indirect
+      date_resiliation: indirect
+
+  - nom: silver_client
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-01
+    sources: [bronze_cdc_client]
+    description: Clients pseudonymisés, sans donnée directement identifiante.
+    effacement: {predicat: "client_pseudo_id = '{client_pseudo_id}'", par: A}
+    colonnes:
+      client_pseudo_id: pseudonyme
+      type_client: reference
+
+  - nom: silver_poste
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    sources: [bronze_cdc_poste]
+    description: Postes de distribution.
+    colonnes:
+      poste_id: reference
+      poste_nom: reference
+      secteur: reference
+      capacite_kva: reference
+      latitude: reference
+      longitude: reference
+      date_mise_service: reference
+
+  - nom: silver_intervention
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-01
+    sources: [bronze_cdc_intervention]
+    description: État courant des interventions sur les compteurs (niveau équipement, comme bronze_cdc_intervention).
+    colonnes:
+      intervention_id: indirect
+      compteur_id: indirect
+      type_intervention: indirect
+      date_ouverture: indirect
+      date_cloture: indirect
+      statut: indirect
+
+  - nom: silver_effacement_client
+    couche: silver
+    proprietaire: B
+    contrat: C-04
+    traitement: T-01
+    sources: []
+    description: >-
+      Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par
+      governance/rgpd/effacement.py. Silver l'applique en filtre lors d'un rejeu Kappa.
+    conservation: >-
+      Preuve de l'effacement et seul moyen d'empêcher qu'un rejeu du journal Kafka ne fasse
+      réapparaître le client. Ne contient aucune donnée de consommation.
+    colonnes:
+      client_pseudo_id: pseudonyme
+      demande_ts: technique
+
+  # ---------------------------------------------------------------- Gold (B, P-01)
+  - nom: gold_dim_poste
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    sources: [silver_poste]
+    description: Dimension des postes, capacité convertie en kW.
+    colonnes:
+      poste_id: reference
+      poste_nom: reference
+      secteur: reference
+      capacite_kva: reference
+      capacite_kw: reference
+      latitude: reference
+      longitude: reference
+      date_mise_service: reference
+
+  - nom: gold_dim_temps
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    sources: []
+    description: Calendrier horaire (UTC et heure locale de Casablanca).
+    colonnes:
+      heure_ts: reference
+      heure_locale: reference
+      date: reference
+      heure: reference
+      tranche_horaire: reference
+      jour_semaine: reference
+      est_weekend: reference
+      est_ferie: reference
+      mois: reference
+      saison: reference
+
+  - nom: gold_fact_conso_horaire
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    traitement: T-03
+    sources: [silver_releve, silver_compteur, silver_client]
+    description: >-
+      Consommation par poste, type de client et heure. Un segment poste × type avec un seul
+      compteur révèle la consommation d'un client : masquer sous 3 compteurs (seuil k).
+    seuil_k: {colonne: nb_compteurs_actifs, minimum: 3}
+    colonnes:
+      poste_id: reference
+      heure_ts: reference
+      type_client: reference
+      date: reference
+      energie_kwh: agrege
+      puissance_max_kw: agrege
+      puissance_moy_kw: agrege
+      nb_compteurs_actifs: agrege
+      nb_releves: agrege
+      nb_releves_imputes: agrege
+      taux_completude_pct: agrege
+
+  - nom: gold_fact_charge_poste_horaire
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    traitement: T-03
+    sources: [silver_releve, silver_compteur, silver_poste]
+    description: Charge horaire de chaque poste, taux de charge et indicateurs de surcharge.
+    colonnes:
+      poste_id: reference
+      heure_ts: reference
+      date: reference
+      energie_kwh: agrege
+      charge_max_kw: agrege
+      charge_moy_kw: agrege
+      capacite_kw: reference
+      taux_charge_max_pct: agrege
+      taux_charge_moy_pct: agrege
+      est_surcharge: agrege
+      est_alerte: agrege
+      duree_surcharge_min: agrege
+
+  - nom: gold_fact_surcharge
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    traitement: T-03
+    sources: [gold_fact_charge_poste_horaire]
+    description: Épisodes de surcharge des postes.
+    colonnes:
+      surcharge_id: technique
+      poste_id: reference
+      debut_ts: reference
+      fin_ts: reference
+      date: reference
+      tranche_horaire: reference
+      duree_min: agrege
+      taux_charge_pic_pct: agrege
+      energie_excedentaire_kwh: agrege
+
+  - nom: gold_profil_conso_client
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    traitement: T-04
+    sources: [silver_releve, silver_compteur, silver_client]
+    description: >-
+      Profil de consommation de chaque client (jour de semaine × heure locale). Seule table
+      Gold au niveau client : cible de la démo d'effacement.
+    effacement: {predicat: "client_pseudo_id = '{client_pseudo_id}'", par: B}
+    colonnes:
+      client_pseudo_id: pseudonyme
+      type_client: reference
+      jour_semaine: reference
+      heure: reference
+      conso_moy_kwh: indirect
+      puissance_max_kw: indirect
+      nb_heures_observees: indirect
+
+  - nom: gold_cube_charge
+    couche: gold
+    proprietaire: B
+    contrat: P-01
+    traitement: T-03
+    sources: [gold_fact_conso_horaire, gold_fact_charge_poste_horaire, gold_fact_surcharge, gold_dim_poste, gold_dim_temps]
+    description: Cube secteur > poste × tranche horaire × type de client, par jour local.
+    colonnes:
+      date: reference
+      secteur: reference
+      poste_id: reference
+      tranche_horaire: reference
+      type_client: reference
+      niveau_id: technique
+      niveau_agregation: technique
+      energie_kwh: agrege
+      puissance_max_kw: agrege
+      taux_charge_max_pct: agrege
+      nb_heures_surcharge: agrege
+      nb_heures_alerte: agrege
+      nb_surcharges: agrege
+
+  # ---------------------------------------------------------------- ML (B, P-02)
+  - nom: ml_results
+    couche: ml
+    proprietaire: B
+    contrat: P-02
+    traitement: T-03
+    sources: [gold_fact_charge_poste_horaire, gold_fact_conso_horaire, gold_dim_poste]
+    description: Prévisions de charge à 24 h par poste et surcharges prévues.
+    colonnes:
+      poste_id: reference
+      cible_ts: reference
+      scoring_ts: technique
+      horizon_h: technique
+      charge_prevue_kw: agrege
+      taux_charge_prevu_pct: agrege
+      est_surcharge_prevue: agrege
+      seuil_decision_pct: technique
+      charge_reelle_kw: agrege
+      taux_charge_reel_pct: agrege
+      model_name: technique
+      model_version: technique
+      run_id: technique

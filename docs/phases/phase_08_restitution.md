@@ -22,7 +22,8 @@ Dashboard métier Power BI (charge par poste, carte des surcharges, prévision e
 
 ## 3. Livrables
 - [ ] Rapport Power BI (`.pbix` ou rapport Fabric) et captures dans `docs/`
-- [ ] Dashboards Grafana (A)
+- [x] Dashboard Grafana « Supervision de la chaîne de données » (A), alertes Prometheus (A) : voir la section Grafana ci-dessous
+- [ ] Rapport Power BI : à faire par B
 
 ## 4. Comment lancer
 Depuis un clone vierge :
@@ -34,6 +35,18 @@ Depuis un clone vierge :
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
 | Cohérence des chiffres | `comparaison avec une requête du cube` | mêmes totaux |  |
+
+### Grafana et alertes (A)
+
+Avec le profil `supervision` (et `orchestration` pour Airflow) démarré, Grafana charge tout seul le dossier **Smartgrid** : http://localhost:3000 (utilisateur `admin`, mot de passe `GRAFANA_ADMIN_PASSWORD` dans `.env`).
+
+- **Chaîne de données (jobs de A)** : écart Bronze / Kafka, délai depuis le dernier lot Bronze et depuis le dernier calcul Silver, taux de rejet, relevés imputés, contrôles Great Expectations, rejets par motif, lignes par table. Les jobs poussent leurs mesures au Pushgateway (`lakehouse/metriques.py`, `PUSHGATEWAY_URL`) ; sans Pushgateway, ils continuent.
+- **Orchestration et modèle (B, contrat C-06)** : jobs en échec, alertes actives, erreur du modèle, postes prévus en surcharge, fraîcheur des tables. Ces panneaux restent vides tant que les DAG de B ne publient pas leurs métriques.
+- **Airflow** : battement du planificateur, tâches en cours (StatsD).
+- **Alertes** (`monitoring/prometheus/alerts.yml`, 9 règles, visibles sur http://localhost:9090/alerts) : seuils de C-06 (Gold ou scoring périmés de plus de 2 h, horizon des prédictions sous 20 h, erreur du modèle en production supérieure de 20 % à la validation, job en échec) et règles de A (Bronze différent de Kafka, aucun lot depuis 30 min, rejets au-dessus de 5 %, contrôle qualité en échec, Silver non recalculé depuis 6 h).
+- Le fichier du tableau de bord est généré par `scripts/generer_dashboard_grafana.py`.
+
+Tests (15/12) : les 20 requêtes du tableau passent sans erreur dans Prometheus, dont 14 renvoient des données (les 6 vides sont les métriques de B et un compteur Bronze avant le premier lot) ; les 9 règles d'alerte sont valides (`promtool`) et chargées ; le tableau est bien chargé par Grafana (API). Pas vérifié à l'œil : je n'ai pas ouvert l'interface. 6 tests de structure (`monitoring/tests`) et 4 tests des métriques réussis.
 
 ## 6. Décisions et contrats produits
 n/a Voir [decisions.md](../decisions.md).

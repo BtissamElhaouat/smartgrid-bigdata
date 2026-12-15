@@ -1,0 +1,15 @@
+#!/bin/sh
+# Refuse tout push direct sur main : on passe par une pull request relue par l'autre membre.
+# Activation (une fois par clone) : git config core.hooksPath .githooks
+# Git transmet sur l'entrée standard une ligne par référence poussée :
+#   <ref locale> <sha local> <ref distante> <sha distant>
+
+while read -r ref_locale sha_local ref_distante sha_distant; do
+  if [ "$ref_distante" = "refs/heads/main" ]; then
+    echo "pre-push : push direct sur main refusé." >&2
+    echo "Pousse ta branche feat/... ou fix/... et ouvre une pull request." >&2
+    exit 1
+  fi
+done
+
+exit 0
