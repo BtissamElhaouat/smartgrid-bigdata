@@ -42,6 +42,7 @@ Sans date : mode `incremental` (3 derniers jours de Bronze) ; `--mode replay` re
 | Rejeu | même fenêtre lancée deux fois | résultats identiques | OK : 38 397 lignes et 306 rejets les deux fois (15/12) |
 | Suites GE | exécutées par la commande ci-dessus | cinq suites, taux de rejet et identifiants directs au vert | OK : 7 contrôles réussis (15/12) |
 | Pseudonymisation | recherche d'identifiants directs en Silver (noms de colonnes et valeurs) | aucun | OK (15/12) |
+| Clone vierge | clone, pile neuve, phases 2 et 3, puis Silver sur le 30/11 | cinq suites au vert, 7 contrôles | OK : 38 395 lignes, 306 en quarantaine, code 0 ; 53 + 40 tests réussis (15/12) |
 | Tests (Spark) | `docker compose --profile lac exec spark python -m pytest lakehouse/tests` | tout réussi | 40 réussis (15/12) |
 
 ## 6. Décisions et contrats produits
@@ -76,4 +77,5 @@ Choix de conception :
 | Date | Événement, problème ou décision |
 |---|---|
 | 2026-12-15 | Phase 4 écrite sur les brouillons C-02, C-03 et sur Bronze (PR #8, non fusionnée). |
+| 2026-12-15 | Image Spark : le téléchargement de pyspark a échoué plusieurs fois (réseau) ; l'essai depuis un clone vierge a utilisé l'image locale complétée avec Great Expectations. La construction complète du Dockerfile n'a donc pas été revérifiée. |
 | 2026-12-15 | Great Expectations 1.25 ajouté à l'image Spark, dans une couche séparée pour garder le cache. |

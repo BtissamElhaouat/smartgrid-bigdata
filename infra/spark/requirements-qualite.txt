@@ -1,2 +1,2 @@
-# Contrôles de qualité de A (quality/) : installés après le reste pour garder le cache de l'image.
+# Controles de qualite de A (quality/) : installes apres le reste pour garder le cache de l image.
 great_expectations==1.25.0
