@@ -1,62 +1,78 @@
 # Phase 9 : Gouvernance, sécurité et RGPD
 
-> Prérempli à partir de [phase_template.md](../phase_template.md) pendant la phase 0. Le responsable de la phase le complète et le tient à jour.
-
 | Champ | Valeur |
 |---|---|
 | Responsable | B (Btissam) |
-| Appui | A (Hamza) (DELETE et VACUUM Delta) |
+| Appui | A (Hamza) : anonymisation dans Postgres, comptes, DELETE et VACUUM Delta |
 | Branche(s) | `feat/b-phase9-gouvernance` |
-| Créneau prévu | S5 (16 déc.) (voir [planning.md](../planning.md)) |
-| Statut | À faire |
+| Créneau prévu | S5 (16 déc.), commencé le 15 déc. (voir [planning.md](../planning.md)) |
+| Statut | **Livrables écrits et testés** ; démo d'effacement à exécuter avec A sur la vraie Silver |
 
 ## 1. Objectif
-Catalogue de métadonnées (simplifié si l'encadrant l'accepte), matrice des rôles et des accès, registre RGPD des traitements, démo d'effacement d'un client (profils de consommation).
+Catalogue de métadonnées (version simplifiée), matrice des rôles et des accès, registre RGPD des traitements, démo d'effacement d'un client (profils de consommation).
 
 ## 2. Entrées et contrats consommés
-| Contrat | Statut au démarrage | Remarque (mocks ?) |
+| Contrat | Statut au démarrage | Remarque |
 |---|---|---|
-| C-03 Postgres CDC | à vérifier au démarrage | champs personnels |
-| C-04 Silver | à vérifier au démarrage | colonnes pseudonymisées |
+| C-03 Postgres CDC | Figé par B dans la PR #9 (en relecture) | Champs personnels de `client` et `contrat` ; schéma réel de A utilisé dans le test des rôles |
+| C-04 Silver | À figer (phase 4 non commencée) | Silver décrite d'après H1, H4 et H5. Précisions demandées (formule du pseudonyme, liste d'effacement, chemins) |
+| Bronze (phase 3 de A) | Code sur `feat/a-phase1-infrastructure`, pas encore dans `main` | Noms et colonnes des tables `bronze_*` repris de son code |
+
+Aucune donnée simulée n'est utilisée : les tests portent sur des règles, des plans et des droits, ceux des rôles sur un Postgres avec des tables vides.
 
 ## 3. Livrables
-- [ ] `governance/catalogue/`
-- [ ] `governance/roles/` (matrice rôles × données × droits ; rôles du workspace Fabric)
-- [ ] `governance/rgpd/registre.md`
-- [ ] `governance/rgpd/procedure_effacement.md` et script de vérification
+- [x] `governance/catalogue/` : catalogue YAML de 26 tables, règles vérifiées par `python -m governance.catalogue`, page générée avec le lignage en Mermaid (D-008).
+- [x] `governance/roles/` : matrice rôles × données × droits ; `postgres_roles.sql` (moindre privilège, droits par colonne, schéma `publication` pour Power BI). Le plan B n'a pas de workspace Fabric.
+- [x] `governance/rgpd/registre.md` : traitements T-01 à T-05, avec la loi 09-08 (CNDP) et le RGPD comme référence.
+- [x] `governance/rgpd/procedure_effacement.md` et `governance/rgpd/effacement.py` : plan, DELETE, VACUUM, vérification par time travel, liste d'effacement.
+- [ ] Démo d'effacement sur les vraies tables Bronze et Silver (avec A, après la phase 4).
 
 ## 4. Comment lancer
 Depuis un clone vierge :
 ```bash
-# à préciser en phase 9
+uv venv --python 3.11 .venv && uv pip install --python .venv/Scripts/python.exe -r governance/requirements.txt
+.venv/Scripts/python.exe -m governance.catalogue --verifier          # code 0 : catalogue conforme
+PSEUDONYME_SEL=test .venv/Scripts/python.exe -m governance.rgpd.effacement --client-id CLI-000123
+.venv/Scripts/python.exe -m pytest governance/tests                  # Docker démarré pour le test des rôles
 ```
+Exécution réelle de l'effacement (dans le conteneur Spark du Compose) : voir [procedure_effacement.md](../../governance/rgpd/procedure_effacement.md).
 
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
-| Effacement | `requête de contrôle après DELETE et VACUUM` | aucune ligne du client, y compris par time travel |  |
+| Règles du catalogue | `python -m governance.catalogue --verifier` | 0 violation ; chaque règle cassée volontairement est détectée | OK : 26 tables, 0 violation ; 6 règles testées (15/12) |
+| Plan d'effacement | `pytest governance/tests/test_effacement.py` | 8 tables purgées (Bronze → Gold), relevés bornés à la période du compteur, injection SQL refusée | OK (15/12) |
+| Rôles Postgres | `pytest governance/tests/test_roles_postgres.py` | droits conformes à la matrice dans un vrai Postgres 16 ; script rejouable | OK : 5 tests (15/12) |
+| Suite complète | `pytest governance/tests` | tous verts | **26 passed** (15/12, Windows + Docker) |
+| Depuis un clone vierge | `git clone`, venv neuf, `pip install -r governance/requirements.txt`, puis les commandes de la section 4 | catalogue conforme, plan affiché, tests verts | OK : 0 violation, 8 DELETE au plan, **26 passed** (15/12). Premier essai en échec : le schéma de A importe pandas, d'où l'inclusion de `ingestion/requirements.txt` |
+| Effacement réel | `effacement.py --executer` après DELETE et VACUUM | aucune ligne du client, y compris par time travel | **à faire avec A** (Silver non disponible) |
 
 ## 6. Décisions et contrats produits
-Niveau de catalogue retenu (encadrant). Voir [decisions.md](../decisions.md).
+- **D-008** : catalogue versionné en YAML et vérifié par des règles (plutôt que DataHub ou OpenMetadata, trop gourmands en RAM).
+- **C-04** : précisions demandées à A (formule HMAC-SHA256 du pseudonyme, liste d'effacement appliquée par Silver, chemins `s3a://lake/<couche>/<table>`, colonnes de la quarantaine).
+- Effacement à la source = **anonymisation** de la fiche, car les clés étrangères empêchent la suppression et l'historique des contrats peut devoir être conservé.
+- **Seuil k = 3** compteurs pour publier un segment poste × type de client.
 
 ## 7. Ce que chacun doit savoir expliquer à l'oral
 **Le responsable :**
-- Bases légales, finalités, durées de conservation
-- Pseudonymisation et anonymisation
-- Droit à l'effacement avec Delta : DELETE, puis VACUUM et time travel
-- Principe du moindre privilège
+- Bases légales, finalités, durées de conservation : le registre, et pourquoi une courbe de charge de 15 min est une donnée personnelle.
+- Pseudonymisation (HMAC salé, réversible pour qui détient le sel et le `client_id`) et anonymisation (agrégats par poste avec seuil k).
+- Droit à l'effacement avec Delta : un DELETE seul ne suffit pas, le time travel relit l'ancienne version ; il faut un VACUUM. Et le rejeu Kappa ferait réapparaître le client, d'où la liste d'effacement.
+- Moindre privilège : rôles de groupe, droits par colonne, Power BI limité au schéma `publication`.
 
 **L'autre membre (niveau « comprendre et résumer ») :**
-- A : DELETE et VACUUM Delta en pratique
+- A : DELETE et VACUUM Delta en pratique, et l'anonymisation de la fiche dans Postgres.
 
 ## 8. Définition de « terminé »
-- [ ] La phase tourne depuis un clone vierge (commandes de la section 4)
-- [ ] Les tests de la section 5 passent, et leur résultat est consigné
-- [ ] Le présent document est à jour
-- [ ] Les contrats sont consignés dans `docs/decisions.md`
+- [x] La phase tourne depuis un clone vierge (commandes de la section 4)
+- [ ] Les tests de la section 5 passent, et leur résultat est consigné (reste l'effacement réel)
+- [x] Le présent document est à jour
+- [x] Les contrats sont consignés dans `docs/decisions.md`
 - [ ] La PR est relue et approuvée par l'autre membre
 - [ ] La phase est validée par le binôme en réunion (date : )
 
 ## 9. Journal
 | Date | Événement, problème ou décision |
 |---|---|
+| 2026-12-15 | Constats : la Bronze CDC garde les PII en clair ; le topic `releve` a une rétention illimitée (un rejeu ferait réapparaître un client effacé) ; `contrat` et `compteur` référencent `client` sans cascade (suppression impossible, d'où l'anonymisation). |
+| 2026-12-15 | Catalogue, rôles, registre et procédure écrits ; 26 tests verts, dont les rôles dans un vrai Postgres 16. |

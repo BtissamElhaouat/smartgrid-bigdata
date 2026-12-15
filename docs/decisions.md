@@ -17,10 +17,11 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 | ID | Objet | De → vers | Échéance | Statut |
 |---|---|---|---|---|
 | D-001 à D-007 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé (**D-003 : plan B local décidé le 10/12**) |
+| D-008 | Catalogue versionné et vérifié par des règles (phase 9) | B | 16 déc. | Proposé |
 | C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | À figer |
 | C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | À figer |
 | C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | À figer |
-| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12) |
+| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12), précisions de B (15/12) |
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
 | P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
@@ -118,6 +119,9 @@ Le dashboard métier reste **Power BI** si possible : **Power BI Desktop** (grat
 ### D-006 : Emplacement du code Gold (Proposé, à valider avec A)
 Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/gold/`, pour que la propriété des dossiers reste simple : `lakehouse/` reste entièrement à A.
 
+
+### D-008 : Catalogue versionné dans le dépôt, vérifié par des règles (Proposé par B, 15/12)
+Sans Fabric (plan B), il n'y a pas de catalogue Purview. Le catalogue est un fichier YAML versionné (`governance/catalogue/catalogue.yaml`), d'où l'on génère une page Markdown avec le lignage (Mermaid). Des règles automatiques le vérifient (pas de PII après la Bronze, lignage complet, traitement RGPD et règle d'effacement déclarés), et le script d'effacement en déduit les tables à purger. Niveau « simplifié » prévu par la phase 9, à faire accepter par l'encadrant. Écarté : DataHub ou OpenMetadata (plusieurs Go de RAM, hors du budget du PC).
 ---
 
 ## C-01 : Services Docker (A → B)
@@ -260,6 +264,13 @@ Tables Delta dans `s3a://lake/silver/<table>`, produites par `python -m lakehous
 - `silver_releve` dédoublonnée sur la clé métier, avec un indicateur de valeur imputée (`est_impute`) si l'on comble des manquants.
 - `silver_client` contient `client_pseudo_id` et `type_client`, **sans** colonne directement identifiante.
 - **Pour l'effacement RGPD (phase 9)** : un moyen de retrouver tous les compteurs et toutes les lignes d'un client à partir de son `client_pseudo_id`.
+
+### Précisions demandées par B après la phase 9 (15/12)
+- **Formule de pseudonymisation** : `client_pseudo_id = hmac.new(PSEUDONYME_SEL.encode(), client_id.encode(), hashlib.sha256).hexdigest()` (64 caractères hexadécimaux). Le script d'effacement de B recalcule le pseudonyme avec cette formule (`governance/rgpd/effacement.py`, fonction `pseudonymiser`). Une autre formule le rendrait inopérant.
+- **Liste d'effacement** : Silver écarte tout `client_pseudo_id` présent dans `silver_effacement_client` (écrite par B), et les relevés de ses compteurs pendant la période de son contrat, **en temps normal comme lors d'un rejeu Kappa**. Sinon, le CDC ou le rejeu du topic `releve` (rétention illimitée) fait réapparaître le client. **Pas encore dans la phase 4 fusionnée (PR #11)** : à ajouter par A avant de figer C-04.
+- **Chemins** : `s3a://lake/<couche>/<table>` (par exemple `s3a://lake/silver/silver_releve`), comme la Bronze (`s3a://lake/bronze/...`).
+- **Quarantaine** : `silver_quarantaine_releve` doit contenir `compteur_id` et un horodatage, pour que l'effacement l'atteigne. **Satisfait** par la proposition de A (colonnes Bronze et `ref_ts`) ; l'effacement filtre sur `compteur_id` et `ref_ts`.
+- Mesures et `capacite_kva` en `double` (voir la validation de C-03).
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
