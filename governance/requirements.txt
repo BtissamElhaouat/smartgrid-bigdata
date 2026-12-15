@@ -1,6 +1,6 @@
 # Phase 9 (B). Le plan et les règles du catalogue n'ont besoin que de PyYAML ;
-# l'exécution de l'effacement utilise pyspark et delta-spark (voir ml/requirements.txt).
+# l'exécution de l'effacement tourne dans le conteneur Spark (voir ml/requirements.txt).
 pyyaml==6.0.4
 pytest==9.2.0
-# Le test des rôles importe le schéma Postgres de A (ingestion/generator), qui importe numpy.
-numpy==1.26.4
+# Le test des rôles crée les tables à partir du schéma Postgres de A (ingestion/generator).
+-r ../ingestion/requirements.txt

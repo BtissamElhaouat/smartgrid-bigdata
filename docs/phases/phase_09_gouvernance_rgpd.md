@@ -44,6 +44,7 @@ Exécution réelle de l'effacement (dans le conteneur Spark du Compose) : voir [
 | Plan d'effacement | `pytest governance/tests/test_effacement.py` | 8 tables purgées (Bronze → Gold), relevés bornés à la période du compteur, injection SQL refusée | OK (15/12) |
 | Rôles Postgres | `pytest governance/tests/test_roles_postgres.py` | droits conformes à la matrice dans un vrai Postgres 16 ; script rejouable | OK : 5 tests (15/12) |
 | Suite complète | `pytest governance/tests` | tous verts | **26 passed** (15/12, Windows + Docker) |
+| Depuis un clone vierge | `git clone`, venv neuf, `pip install -r governance/requirements.txt`, puis les commandes de la section 4 | catalogue conforme, plan affiché, tests verts | OK : 0 violation, 8 DELETE au plan, **26 passed** (15/12). Premier essai en échec : le schéma de A importe pandas, d'où l'inclusion de `ingestion/requirements.txt` |
 | Effacement réel | `effacement.py --executer` après DELETE et VACUUM | aucune ligne du client, y compris par time travel | **à faire avec A** (Silver non disponible) |
 
 ## 6. Décisions et contrats produits
