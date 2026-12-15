@@ -6,8 +6,10 @@ import pytest
 
 from governance.catalogue.outil import charger
 from governance.rgpd.effacement import (
+    TABLE_LIEN,
     Periode,
     operations,
+    periode_contrat,
     plan_texte,
     pseudonymiser,
     tables_a_effacer,
@@ -97,3 +99,21 @@ def test_plan_contient_vacuum_et_verification(ops):
     assert texte.count("RETAIN 0 HOURS") == 8
     assert texte.count("SELECT COUNT(*)") == 8
     assert PSEUDO[:12] in texte and "CLI-000123" in texte
+
+
+def test_periode_inclut_le_jour_de_resiliation_comme_silver():
+    p = periode_contrat("CPT-000010", date(2025, 1, 1), date(2026, 5, 31))
+    assert p == Periode("CPT-000010", date(2025, 1, 1), date(2026, 6, 1))
+    assert periode_contrat("CPT-000011", date(2026, 6, 1), None).fin is None
+
+
+def test_lien_compteur_client_conserve_et_jamais_purge():
+    cat = charger()
+    lien = cat.table(TABLE_LIEN)
+    assert lien.conservation and not lien.effacement
+    assert TABLE_LIEN not in {t.nom for t in tables_a_effacer(cat)}
+
+
+def test_inscription_annoncee_avant_les_suppressions(ops):
+    texte = plan_texte(list(ops.values()), PSEUDO, PERIODES, 0)
+    assert texte.index(TABLE_LIEN) < texte.index("DELETE FROM")
