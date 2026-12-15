@@ -10,12 +10,12 @@
 **Architecture :**
 - **Kappa** : un seul chemin de données, le flux. Pour retraiter l'historique, on **rejoue** le journal Kafka ; il n'y a pas de couche batch séparée.
 - **Médaillon** : Bronze (brut) → Silver (nettoyé, contrôlé, pseudonymisé) → Gold (agrégats métier et cube).
-- **Plateforme hybride** : Docker Compose en local (Postgres, Kafka, Debezium, Airflow, Prometheus, Grafana) et Microsoft Fabric (Eventstream, Lakehouse Delta, notebooks Spark, MLflow, Power BI).
-- **Plan B si Fabric n'est pas disponible** : stack 100 % locale (MinIO, Delta Lake, Spark, MLflow, Superset). Le passage au plan B est une décision consignée dans `docs/decisions.md` (D-003).
+- **Plateforme : plan B local, actif depuis le 10/12** (`docs/decisions.md`, D-003). Spark est bloqué sur Fabric par le tenant EMSI (erreur AADSTS500014). Tout tourne en Docker Compose : Postgres, Kafka, Debezium, **MinIO + Delta Lake**, **Spark 3.5 + delta-spark** (conteneur Linux), MLflow, Airflow, Prometheus, Grafana. La restitution se fait avec Power BI Desktop, et Superset en secours (D-007).
+- **Fabric reste une option** si l'admin EMSI débloque Spark avant le 14/12. Le code reste portable : Spark SQL paramétré, sans dépendance à Fabric.
 
 ```
 Générateur ─► Kafka (relevés) ─┐
-Postgres ─► Debezium (CDC) ─► Kafka ─┴─► pont ─► Eventstream ─► bronze_*  (A)
+Postgres ─► Debezium (CDC) ─► Kafka ─┴─► Spark Structured Streaming ─► bronze_*  (A, Delta sur MinIO)
                                                                  │
                                    Great Expectations, quarantaine, pseudonymisation
                                                                  ▼
@@ -25,7 +25,7 @@ Postgres ─► Debezium (CDC) ─► Kafka ─┴─► pont ─► Eventstream
                                                                  ▼
                                     features ─► modèle MLlib (MLflow) ─► ml_results  (B)
                                                                  ▼
-                                Power BI (B) · Grafana/Prometheus (A) · Airflow orchestre tout (B)
+                     Power BI Desktop (B) · Grafana/Prometheus (A) · Airflow orchestre tout (B)
 ```
 
 ## 2. Rôles
@@ -69,7 +69,7 @@ La répartition détaillée par phase est dans [docs/planning.md](docs/planning.
 **Règle stricte :** on ne modifie **jamais** un dossier qui n'est pas le sien. Si un changement y est nécessaire, on le décrit (fichier, diff proposé, raison) et son propriétaire l'intègre, ou on ouvre une PR qu'il doit approuver.
 
 - Le code Gold vit dans `analytics/` et non dans `lakehouse/gold/` (point à valider, voir decisions.md D-006).
-- Les services nécessaires à B (Airflow, MLflow en plan B, Pushgateway) sont déclarés dans le Compose de A. B les demande via le contrat C-01.
+- Les services nécessaires à B (Airflow, Spark, MinIO, MLflow, Pushgateway) sont déclarés dans le Compose de A. B les demande via le contrat C-01.
 - Les DAG de B sont montés dans le conteneur Airflow depuis `orchestration/dags/`.
 
 ## 4. Conventions
@@ -84,12 +84,13 @@ La répartition détaillée par phase est dans [docs/planning.md](docs/planning.
 - Colonnes pseudonymisées : `<entite>_pseudo_id`, produites par A (HMAC-SHA256 avec un sel stocké dans `.env`).
 
 ### 4.2 Style Python
-- Python **3.11** (compatible avec le runtime Fabric 1.3, Spark 3.5 et Delta 3.x).
+- Python **3.11**, Spark **3.5**, delta-spark **3.2**, Java **17** (versions alignées sur le runtime Fabric 1.3, pour que le code reste portable).
 - PEP 8, contrôlé par `ruff check` et `ruff format`. Annotations de type sur les fonctions publiques. Les docstrings peuvent être en français.
 - Un script appelable expose une fonction `main()`, prend ses arguments via `argparse` et lit sa configuration dans les variables d'environnement. Aucun chemin ni identifiant n'est écrit en dur.
 - **Codes de retour** : `0` succès, `1` erreur technique, `2` contrôle qualité ou métier en échec (Airflow sait ainsi distinguer les deux cas).
 - Tests avec `pytest`, dans `<dossier>/tests/`. Les tests Spark utilisent une session locale `local[2]` et de petits jeux de données.
-- Les notebooks Fabric sont paramétrés (cellule de paramètres) et versionnés dans le dossier de leur propriétaire.
+- Les jobs Spark sont des modules Python (`python -m <dossier>.<module>`) lancés dans le conteneur Spark. L'écriture Delta se fait **dans le conteneur Linux** : sous Windows, Spark ne peut pas écrire sans `winutils.exe`. Les tests locaux travaillent en mémoire.
+- Les horodatages sont stockés en UTC ; l'heure locale utilise le fuseau `Africa/Casablanca` (jamais un décalage fixe : le Maroc est en UTC+0 depuis le 20/09/2026) et suppose une JVM avec une tzdata ≥ 2026c.
 
 ### 4.3 Secrets
 - Les secrets vivent **uniquement** dans `.env`, qui n'est **jamais commité** (le `.gitignore` le bloque). `.env.example` liste les variables avec des valeurs factices.
