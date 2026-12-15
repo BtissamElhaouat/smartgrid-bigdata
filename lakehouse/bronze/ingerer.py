@@ -15,10 +15,13 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from datetime import UTC, datetime
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
+
+from lakehouse import metriques
 
 from . import tables
 from .transformations import vers_cdc, vers_releve
@@ -94,6 +97,14 @@ def demarrer(
         detail = ", ".join(f"{t}={n}" for t, n in sorted(ecrites.items())) or "rien"
         heure = datetime.now(UTC).strftime("%H:%M:%S")
         print(f"{heure} lot {numero} : {detail}", flush=True)
+        if ecrites:
+            metriques.pousser(
+                "bronze_ingestion",
+                [
+                    ("smartgrid_bronze_dernier_lot_timestamp_seconds", time.time(), {}),
+                    ("smartgrid_bronze_dernier_lot_lignes", sum(ecrites.values()), {}),
+                ],
+            )
 
     ecriture = lecture.writeStream.foreachBatch(lot).option(
         "checkpointLocation", checkpoint

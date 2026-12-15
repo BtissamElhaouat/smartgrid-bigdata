@@ -11,8 +11,11 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 from pyspark.sql import SparkSession
+
+from lakehouse import metriques
 
 from . import tables
 
@@ -66,6 +69,20 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as erreur:  # noqa: BLE001
         print(f"erreur technique : {erreur}", file=sys.stderr)
         return 1
+    maintenant = time.time()
+    mesures = [("smartgrid_bronze_verification_timestamp_seconds", maintenant, {})]
+    for r in resultats:
+        etiquette = {"table": r["table"]}
+        mesures += [
+            ("smartgrid_bronze_lignes", r["lignes"], etiquette),
+            ("smartgrid_bronze_messages_kafka", r["messages"], etiquette),
+            (
+                "smartgrid_bronze_ecart",
+                abs(r["messages"] - r["lignes"]) + r["doublons"],
+                etiquette,
+            ),
+        ]
+    metriques.pousser("bronze_verification", mesures)
     ok = True
     for r in resultats:
         bon = r["messages"] == r["lignes"] and r["doublons"] == 0

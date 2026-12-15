@@ -20,12 +20,14 @@ import argparse
 import json
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from lakehouse import metriques
 from lakehouse.bronze import tables as bronze
 from quality import controles
 
@@ -186,13 +188,53 @@ def construire_releves(
     rejetes = _ecrire_fenetre(
         rejets.filter(en_fenetre), "silver_quarantaine_releve", "ref_ts", d, f
     )
+    motifs = {
+        r["motif"]: r["n"]
+        for r in rejets.filter(en_fenetre)
+        .groupBy("motif")
+        .agg(F.count("*").alias("n"))
+        .collect()
+    }
+    imputes = silver.filter(
+        F.col("est_impute")
+        & F.col("mesure_ts").between(
+            F.lit(d).cast("timestamp"),
+            F.lit(f - timedelta(microseconds=1)).cast("timestamp"),
+        )
+    ).count()
     return {
         "debut": d.isoformat(),
         "fin": f.isoformat(),
         "lignes_bronze": lus_fenetre,
         "silver_releve": ecrits,
         "quarantaine": rejetes,
+        "imputes": imputes,
+        "motifs": motifs,
     }
+
+
+def publier_metriques(spark: SparkSession, bilan: dict, rapport: dict | None) -> bool:
+    """Pousse les mesures de ce calcul au Pushgateway (voir `lakehouse/metriques.py`)."""
+    mesures = [
+        ("smartgrid_silver_derniere_execution_timestamp_seconds", time.time(), {}),
+        ("smartgrid_silver_fenetre_taux_rejet", bilan["taux_rejet"], {}),
+        ("smartgrid_silver_fenetre_imputes", bilan["imputes"], {}),
+    ]
+    for motif, n in bilan["motifs"].items():
+        mesures.append(("smartgrid_silver_fenetre_rejets", n, {"motif": motif}))
+    for table in [*controles.TABLES, "silver_quarantaine_releve"]:
+        total = spark.read.format("delta").load(chemin(table)).count()
+        mesures.append(("smartgrid_silver_lignes", total, {"table": table}))
+    ok = metriques.pousser("silver", mesures)
+    if rapport:  # même groupe que `quality.executer`, qui publie les mêmes suites
+        ok &= metriques.pousser(
+            "silver_qualite",
+            [
+                ("smartgrid_silver_controle_succes", int(d["succes"]), {"suite": suite})
+                for suite, d in rapport.items()
+            ],
+        )
+    return ok
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -222,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         bilan["taux_rejet"] = round(taux, 5)
         print(json.dumps(bilan, indent=2, default=str))
         if args.sans_controle:
+            publier_metriques(spark, bilan, None)
             spark.stop()
             return 0
         rapport = controles.controler(
@@ -236,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             "seuil": TAUX_REJET_MAX,
             "succes": taux <= TAUX_REJET_MAX,
         }
+        publier_metriques(spark, bilan, rapport)
         spark.stop()
     except Exception as erreur:  # noqa: BLE001 : toute panne technique donne le code 1
         print(f"erreur technique : {erreur!r}", file=sys.stderr)

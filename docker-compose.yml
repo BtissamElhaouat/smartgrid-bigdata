@@ -125,6 +125,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       MLFLOW_TRACKING_URI: http://mlflow:5000
       PSEUDONYME_SEL: ${PSEUDONYME_SEL:?}
+      # Métriques des jobs de A (profil supervision) ; sans Pushgateway, les jobs continuent.
+      PUSHGATEWAY_URL: http://pushgateway:9091
       # Export JDBC de la Gold vers Postgres (profil base) : jdbc:postgresql://postgres:5432/$POSTGRES_DB
       POSTGRES_USER: ${POSTGRES_USER:?}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -210,6 +212,7 @@ services:
     ports: ["127.0.0.1:9090:9090"]
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
     mem_limit: 512m
 
