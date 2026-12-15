@@ -28,7 +28,7 @@
 | Opposition (T-04) | Effacement du profil seul : `gold_profil_conso_client`. |
 
 ## Risques et points ouverts
-1. **Rétention illimitée du topic `releve`** (C-02, pour le rejeu Kappa) : impossible d'y effacer un message. Le client effacé est inscrit dans `silver_effacement_client`, que Silver doit appliquer en filtre, en temps normal comme lors d'un rejeu (proposition pour C-04).
+1. **Rétention illimitée du topic `releve`** (C-02, pour le rejeu Kappa) : impossible d'y effacer un message. Le client effacé est inscrit dans `silver_effacement_client`, et ses compteurs dans `silver_effacement_compteur` ; Silver l'écarte à chaque calcul, rejeu compris (PR #14 de A).
 2. **PII en clair dans la Bronze** (`bronze_cdc_client`, `bronze_cdc_contrat`) : c'est la seule couche du lac qui en contient. Son accès est réservé à l'ingénieur données, et l'effacement la purge.
-3. **Topics CDC** : rétention par défaut du broker (7 jours), suppression simple (`tombstones.on.delete=false`). Les PII restent au plus 7 jours dans Kafka.
+3. **Topics CDC à rétention illimitée** (`retention.ms=-1` depuis la phase 3, pour le rejeu) : les anciens événements de `smartgrid.public.client` et `smartgrid.public.contrat` gardent les PII en clair **sans limite de durée**, et un rejeu de Bronze les réinsère dans `bronze_cdc_client`. Point ouvert avec A : filtrer ces événements à l'ingestion Bronze, ou limiter la rétention des topics CDC. En attendant, relancer l'effacement après tout rejeu de Bronze (voir la procédure).
 4. **Ré-identification par agrégat** : un poste avec un seul gros client industriel. Le seuil k = 3 s'applique aux vues de publication.

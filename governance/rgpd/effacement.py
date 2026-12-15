@@ -7,10 +7,12 @@ déclare une règle d'effacement est traitée, sauf les sources (Postgres : A, e
     python -m governance.rgpd.effacement --client-id CLI-000123 --executer \\
         --racine s3a://lake --vacuum-heures 0                                  # Spark + Delta
 
-Étapes : 1) repérer les compteurs du client et leurs périodes dans silver_compteur (avant de
-la purger) ; 2) DELETE dans chaque table ; 3) VACUUM, sans quoi les anciennes versions
-restent lisibles par time travel ; 4) vérifier, y compris par time travel ; 5) inscrire le
-client dans la liste d'effacement, appliquée lors d'un rejeu Kappa.
+Étapes : 1) repérer les compteurs du client et leurs périodes dans silver_compteur et dans
+silver_effacement_compteur ; 2) inscrire le client dans silver_effacement_client et ses
+compteurs dans silver_effacement_compteur, **avant** toute suppression : Silver (A) les écarte
+ensuite à chaque calcul, rejeu compris, même quand Bronze ne permet plus de relier un compteur
+à son client ; 3) DELETE dans chaque table ; 4) VACUUM, sans quoi les anciennes versions
+restent lisibles par time travel ; 5) vérifier, y compris par time travel.
 
 Codes de retour : 0 effacement vérifié, 1 erreur technique, 2 vérification en échec.
 """
@@ -25,13 +27,19 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from governance.catalogue.outil import Catalogue, Table, charger
 
 LOG = logging.getLogger("governance.effacement")
 TABLE_COMPTEURS = "silver_compteur"
 TABLE_LISTE = "silver_effacement_client"
+# Lien compteur → client des clients effacés, lu par Silver (A, lakehouse/silver/effacement.py).
+TABLE_LIEN = "silver_effacement_compteur"
+SCHEMA_LIEN = (
+    "compteur_id string, client_pseudo_id string, "
+    "date_mise_service date, date_resiliation date"
+)
 FIN_OUVERTE = "9999-12-31"
 MOTIF_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -54,6 +62,14 @@ class Periode:
     compteur_id: str
     debut: date
     fin: date | None
+
+
+def periode_contrat(
+    compteur_id: str, date_mise_service: date, date_resiliation: date | None
+) -> Periode:
+    """Période d'un compteur, comme Silver l'écarte : le jour de résiliation est inclus."""
+    fin = date_resiliation + timedelta(days=1) if date_resiliation else None
+    return Periode(compteur_id, date_mise_service, fin)
 
 
 @dataclass(frozen=True)
@@ -122,44 +138,71 @@ def plan_texte(
             f"-- Effacement du client {client_pseudo_id[:12]}… "
             f"({len(periodes)} période(s) de compteur)"
         ),
-        "-- 0. (A) Supprimer le client et ses contrats dans Postgres, attendre l'arrivée des",
-        "--    événements CDC « d » en Bronze : ils seront purgés aux étapes suivantes.",
+        "-- 0. (A) Anonymiser la fiche du client dans Postgres et attendre l'arrivée de",
+        "--    l'événement CDC en Bronze : il sera purgé aux étapes suivantes.",
+        f"-- 1. Inscription dans {TABLE_LISTE} et {TABLE_LIEN}, avant toute suppression",
+        "--    (Silver écarte ensuite le client à chaque calcul, rejeu Kappa compris) :",
     ]
     for p in periodes:
         lignes.append(
             f"--    compteur {p.compteur_id} : [{p.debut}, {p.fin or 'en cours'}["
         )
-    lignes.append("-- 1. DELETE")
+    lignes.append("-- 2. DELETE")
     lignes += [f"DELETE FROM delta.`{o.chemin}` WHERE {o.predicat};" for o in ops]
-    lignes.append(f"-- 2. VACUUM (rétention {vacuum_h} h)")
+    lignes.append(f"-- 3. VACUUM (rétention {vacuum_h} h)")
     lignes += [f"VACUUM delta.`{o.chemin}` RETAIN {vacuum_h} HOURS;" for o in ops]
     lignes.append(
-        "-- 3. Vérification : 0 ligne, et time travel impossible sur les versions purgées"
+        "-- 4. Vérification : 0 ligne, et time travel impossible sur les versions purgées"
     )
     lignes += [
         f"SELECT COUNT(*) FROM delta.`{o.chemin}` WHERE {o.predicat};" for o in ops
     ]
-    lignes.append(
-        f"-- 4. Inscription dans {TABLE_LISTE} (filtre appliqué lors d'un rejeu Kappa)"
-    )
     return "\n".join(lignes) + "\n"
 
 
 # --------------------------------------------------------------------------- exécution
 
 
-def _periodes(spark, racine: str, cat: Catalogue, pseudo: str) -> list[Periode]:
+def _liens(spark, racine: str, cat: Catalogue, pseudo: str):
+    """Compteurs du client : silver_compteur, plus ceux déjà mémorisés lors d'un effacement
+    précédent (Silver a pu retirer le client de silver_compteur entre-temps)."""
     from delta.tables import DeltaTable
 
-    chemin = chemin_table(racine, cat.table(TABLE_COMPTEURS))
-    if not DeltaTable.isDeltaTable(spark, chemin):
-        LOG.warning("%s absente : aucun relevé ne sera effacé", chemin)
-        return []
-    lignes = spark.sql(
-        f"SELECT compteur_id, date_mise_service, date_resiliation FROM delta.`{chemin}` "
-        f"WHERE client_pseudo_id = '{pseudo}'"
-    ).collect()
-    return [Periode(r[0], r[1], r[2]) for r in lignes]
+    morceaux = []
+    for nom in (TABLE_COMPTEURS, TABLE_LIEN):
+        chemin = chemin_table(racine, cat.table(nom))
+        if DeltaTable.isDeltaTable(spark, chemin):
+            morceaux.append(
+                spark.read.format("delta")
+                .load(chemin)
+                .where(f"client_pseudo_id = '{pseudo}'")
+                .selectExpr(
+                    "compteur_id",
+                    "client_pseudo_id",
+                    "date_mise_service",
+                    "date_resiliation",
+                )
+            )
+    if not morceaux:
+        LOG.warning(
+            "ni %s ni %s : aucun relevé ne sera effacé", TABLE_COMPTEURS, TABLE_LIEN
+        )
+        return spark.createDataFrame([], SCHEMA_LIEN)
+    liens = morceaux[0]
+    for m in morceaux[1:]:
+        liens = liens.unionByName(m)
+    return liens.dropDuplicates(["compteur_id", "client_pseudo_id"])
+
+
+def _inscrire(spark, racine: str, cat: Catalogue, pseudo: str, liens) -> None:
+    """Inscrit le client et ses compteurs dans les listes lues par Silver."""
+    liste = chemin_table(racine, cat.table(TABLE_LISTE))
+    spark.sql(
+        f"SELECT '{pseudo}' AS client_pseudo_id, current_timestamp() AS demande_ts"
+    ).write.format("delta").mode("append").save(liste)
+    lien = chemin_table(racine, cat.table(TABLE_LIEN))
+    liens.write.format("delta").mode("append").save(lien)
+    LOG.info("client inscrit dans %s et %s", liste, lien)
 
 
 def executer(
@@ -168,13 +211,18 @@ def executer(
     from delta.tables import DeltaTable
 
     pseudo = pseudonymiser(client_id, sel)
-    periodes = _periodes(spark, racine, cat, pseudo)
+    liens = _liens(spark, racine, cat, pseudo).cache()
+    periodes = [
+        periode_contrat(r["compteur_id"], r["date_mise_service"], r["date_resiliation"])
+        for r in liens.collect()
+    ]
     ops = [
         o
         for o in operations(cat, racine, client_id, pseudo, periodes)
         if DeltaTable.isDeltaTable(spark, o.chemin)
     ]
     print(plan_texte(ops, pseudo, periodes, vacuum_h))
+    _inscrire(spark, racine, cat, pseudo, liens)
 
     versions_avant = {}
     for o in ops:
@@ -206,11 +254,6 @@ def executer(
             f"{statut:<6} {o.table:<32} actuelle={restant} time_travel(v{versions_avant[o.table]})={ancien}"
         )
 
-    liste = f"{racine.rstrip('/')}/silver/{TABLE_LISTE}"
-    spark.sql(
-        f"SELECT '{pseudo}' AS client_pseudo_id, current_timestamp() AS demande_ts"
-    ).write.format("delta").mode("append").save(liste)
-    LOG.info("client inscrit dans %s", liste)
     return 2 if echecs else 0
 
 

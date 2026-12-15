@@ -359,13 +359,32 @@ tables:
     sources: []
     description: >-
       Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par
-      governance/rgpd/effacement.py. Silver l'applique en filtre lors d'un rejeu Kappa.
+      governance/rgpd/effacement.py. Silver (A) écarte ces clients à chaque calcul, rejeu Kappa compris.
     conservation: >-
       Preuve de l'effacement et seul moyen d'empêcher qu'un rejeu du journal Kafka ne fasse
       réapparaître le client. Ne contient aucune donnée de consommation.
     colonnes:
       client_pseudo_id: pseudonyme
       demande_ts: technique
+
+  - nom: silver_effacement_compteur
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-01
+    sources: [silver_compteur, silver_effacement_client]
+    description: >-
+      Lien compteur → client des clients effacés, avec la période du contrat. Écrit par
+      governance/rgpd/effacement.py avant toute suppression, et complété par Silver à chaque calcul.
+      Silver s'en sert pour écarter les relevés même quand Bronze ne relie plus le compteur au client.
+    conservation: >-
+      Indispensable au filtre de Silver tant que le journal Kafka peut être rejoué. Pseudonymisé,
+      sans donnée de consommation.
+    colonnes:
+      compteur_id: indirect
+      client_pseudo_id: pseudonyme
+      date_mise_service: indirect
+      date_resiliation: indirect
 
   # ---------------------------------------------------------------- Gold (B, P-01)
   - nom: gold_dim_poste
