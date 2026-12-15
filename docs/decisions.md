@@ -123,7 +123,7 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 ### Validation par B (15/12) : validé avec réserves
 Les services demandés par B sont présents (Airflow en LocalExecutor, Pushgateway, statsd-exporter, Spark 3.5.3 + Delta 3.2.1 avec tzdata, MLflow 3.18.1, Postgres). Réserves, à lever avant la phase 7 :
 1. **Airflow ne peut pas lancer Spark** : profils différents (`orchestration` contre `lac`), ni socket Docker ni Spark dans l'image Airflow. Proposition de B dans C-05 : monter `/var/run/docker.sock` dans `airflow`, installer le client Docker, et lancer les jobs par `docker exec -w /work <conteneur spark> python -m ...` ; démarrer `lac` avec `orchestration`.
-2. **Airflow 2.10.5** n'est plus maintenu depuis avril 2026. B propose Airflow 3.x (DAG de B testés en 3.4.0 ; ils restent compatibles 2.10, à vérifier).
+2. **Airflow 2.10.5** n'est plus maintenu depuis avril 2026. B proposait Airflow 3.x. **Réponse de A (15/12), acceptée par B** : pas de migration avant le rendu du 20/12 (DAG et Compose à changer, cinq jours restants). On garde 2.10.5, B teste ses DAG dessus (ils restent compatibles 2.10), et le rapport signale qu'elle ne reçoit plus de correctifs de sécurité.
 3. **Variables pour Airflow** à ajouter : `SMARTGRID_MODE`, `SMARTGRID_EXEC_PREFIX`, `SMARTGRID_CHEMIN_DELTA` (`s3a://lake/...`), `SMARTGRID_PUSHGATEWAY_URL=http://pushgateway:9091`.
 4. **Pilote JDBC Postgres** (`org.postgresql:postgresql`) absent de l'image Spark : nécessaire pour exporter la Gold vers Postgres (lue par Power BI Desktop, D-007).
 5. Delta est déjà dans le classpath de l'image : `analytics/spark.py` (B) ne doit plus télécharger le paquet Delta au démarrage. Correctif côté B.
@@ -252,6 +252,8 @@ Mécanisme, déjà testé par B avec Airflow 3.4 et un conteneur Spark séparé 
 - Jobs de A : A renseigne une variable par job, sans modifier le code de B. Exemple : `SMARTGRID_CMD_BRONZE="docker exec -w /work smartgrid-spark-1 python -m lakehouse.bronze.ingerer"`. Airflow ajoute `--date-debut` et `--date-fin` (UTC, `AAAA-MM-JJ hh:mm:ss`). Jobs attendus : `INGESTION_VERIFIER`, `BRONZE`, `QUALITE_SILVER`, `SILVER`.
 - Codes de retour : `2` (contrôle en échec) fait échouer la tâche **sans** nouvelle tentative ; `1` déclenche 2 nouvelles tentatives à 2 min d'intervalle.
 - Alternative si A refuse le socket Docker (droits élevés pour Airflow) : installer Spark et Delta dans l'image Airflow et lancer les jobs dans le conteneur Airflow (préfixe vide). Plus lourd en RAM.
+
+**Réponse de A (15/12)** : socket Docker accepté. C'est un compromis : un conteneur qui a le socket contrôle tout Docker sur le PC. Il est acceptable pour une démonstration locale dont tous les ports écoutent sur `127.0.0.1`, à condition de le noter dans le rapport. Le pilote JDBC Postgres et les variables `SMARTGRID_*` du service Airflow seront ajoutés par A après la phase 4.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
