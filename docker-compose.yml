@@ -125,6 +125,10 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       MLFLOW_TRACKING_URI: http://mlflow:5000
       PSEUDONYME_SEL: ${PSEUDONYME_SEL:?}
+      # Export JDBC de la Gold vers Postgres (profil base) : jdbc:postgresql://postgres:5432/$POSTGRES_DB
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:?}
     volumes: [".:/work"]
     mem_limit: 4g
 
@@ -155,7 +159,8 @@ services:
     mem_limit: 1536m
 
   airflow:
-    image: apache/airflow:2.10.5-python3.11
+    build: ./infra/airflow
+    image: smartgrid-airflow:2.10.5
     profiles: [orchestration]
     depends_on:
       postgres: {condition: service_healthy}
@@ -178,10 +183,21 @@ services:
       AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
       AIRFLOW__METRICS__STATSD_PORT: "9125"
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
+      # C-05 : les jobs Spark se lancent par `docker exec` dans le conteneur spark (profil lac).
+      # Airflow ajoute --date-debut et --date-fin aux commandes SMARTGRID_CMD_*.
+      SMARTGRID_EXEC_PREFIX: docker exec -w /work smartgrid-spark-1
+      SMARTGRID_CMD_INGESTION_VERIFIER: docker exec -w /work smartgrid-spark-1 python -m lakehouse.bronze.verifier
+      SMARTGRID_CMD_BRONZE: docker exec -w /work smartgrid-spark-1 python -m lakehouse.bronze.ingerer --mode une-fois
+      SMARTGRID_CMD_SILVER: docker exec -w /work smartgrid-spark-1 python -m lakehouse.silver.construire --sans-controle
+      SMARTGRID_CMD_QUALITE_SILVER: docker exec -w /work smartgrid-spark-1 python -m quality.executer
+    # Le socket Docker donne a Airflow le controle de Docker sur ce PC : acceptable pour une
+    # demonstration locale (ports sur 127.0.0.1), a signaler dans le rapport (C-05).
+    group_add: ["${DOCKER_GID:-0}"]
     ports: ["127.0.0.1:8080:8080"]
     volumes:
       - ./orchestration/dags:/opt/airflow/dags
       - ./orchestration/plugins:/opt/airflow/plugins
+      - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8080/health"]
       interval: 15s

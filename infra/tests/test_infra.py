@@ -68,3 +68,28 @@ def test_preparer_fills_every_secret_once(tmp_path):
     with pytest.raises(FileExistsError):
         preparer(ROOT / ".env.example", target)
     assert target.read_text(encoding="utf-8") == content
+
+
+def test_airflow_lance_spark_par_docker_exec():
+    """C-05 : socket Docker monté, client Docker dans l'image, une commande par job de A."""
+    airflow = SERVICES["airflow"]
+    assert "/var/run/docker.sock:/var/run/docker.sock" in airflow["volumes"]
+    dockerfile = (ROOT / "infra" / "airflow" / "Dockerfile").read_text(encoding="utf-8")
+    assert "COPY --from=docker:" in dockerfile
+    env = airflow["environment"]
+    assert env["SMARTGRID_EXEC_PREFIX"] == "docker exec -w /work smartgrid-spark-1"
+    for job, module in {
+        "INGESTION_VERIFIER": "lakehouse.bronze.verifier",
+        "BRONZE": "lakehouse.bronze.ingerer",
+        "SILVER": "lakehouse.silver.construire",
+        "QUALITE_SILVER": "quality.executer",
+    }.items():
+        commande = env[f"SMARTGRID_CMD_{job}"]
+        assert commande.startswith(env["SMARTGRID_EXEC_PREFIX"]) and module in commande
+
+
+def test_spark_a_le_pilote_jdbc_et_les_acces_postgres():
+    dockerfile = (ROOT / "infra" / "spark" / "Dockerfile").read_text(encoding="utf-8")
+    assert "postgresql-42." in dockerfile
+    env = SERVICES["spark"]["environment"]
+    assert {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} <= set(env)

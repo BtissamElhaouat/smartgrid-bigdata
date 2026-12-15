@@ -146,7 +146,9 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 
 - Buckets MinIO : `lake` (Delta : `s3a://lake/...`) et `mlflow`. Dans le conteneur Spark : `MLFLOW_TRACKING_URI=http://mlflow:5000`, `KAFKA_BOOTSTRAP_SERVERS=kafka:19092`.
 - Les images officielles `minio/minio` ne sont plus publiées : image Chainguard figée par empreinte.
-- Superset n'est pas encore déclaré (secours de Power BI, D-007). Le lancement de Spark depuis Airflow reste à définir (C-05).
+- Superset n'est pas encore déclaré (secours de Power BI, D-007).
+- **Airflow lance Spark** (C-05) : l'image `infra/airflow/` ajoute le client Docker, le socket `/var/run/docker.sock` est monté, et les variables `SMARTGRID_EXEC_PREFIX` et `SMARTGRID_CMD_*` donnent les commandes `docker exec` vers le conteneur `spark`. Variable `DOCKER_GID` (0 sous Docker Desktop ; sous Linux, groupe `docker`). Le socket donne à Airflow le contrôle de Docker sur le PC : acceptable pour une démonstration locale, à signaler dans le rapport.
+- **Pilote JDBC Postgres** (`postgresql-42.7.4.jar`) dans l'image Spark, avec `POSTGRES_USER`, `POSTGRES_PASSWORD` et `POSTGRES_DB` dans le service `spark` : URL `jdbc:postgresql://postgres:5432/<POSTGRES_DB>`, pilote `org.postgresql.Driver` (profil `base` démarré).
 
 ### Besoins exprimés par B
 - **Airflow** (webserver + scheduler, en LocalExecutor pour économiser la RAM). `orchestration/dags/` est monté sur `/opt/airflow/dags` et `orchestration/plugins/` sur `/opt/airflow/plugins`. Profil proposé : `orchestration`.
@@ -277,11 +279,13 @@ Tables Delta dans `s3a://lake/silver/<table>`, produites par `python -m lakehous
 ### Contenu attendu (à remplir par A), pour chaque job
 | Job | Type (script, notebook Fabric, commande) | Appel exact | Arguments | Codes de retour | Durée typique | Idempotent ? |
 |---|---|---|---|---|---|---|
-| démarrer ou vérifier l'ingestion | | | | | | |
-| Bronze | | | | | | |
-| contrôles Great Expectations | | | | | | |
-| Silver | | | | | | |
-| rejeu Kappa (depuis un offset ou une date) | | | | | | |
+| vérifier l'ingestion (`INGESTION_VERIFIER`) | module Python dans le conteneur `spark` | `python -m lakehouse.bronze.verifier` | `--date-debut`, `--date-fin` (acceptés, ignorés) | 0 Bronze fidèle à Kafka, 1 erreur technique, 2 écart | environ 1 min | oui (lecture seule) |
+| Bronze (`BRONZE`) | idem | `python -m lakehouse.bronze.ingerer --mode une-fois` | `--date-debut`, `--date-fin` (acceptés, ignorés : Bronze suit les offsets Kafka) | 0, 1 | environ 40 s | oui (`MERGE` sur partition et offset) |
+| contrôles Great Expectations (`QUALITE_SILVER`) | idem | `python -m quality.executer` | `--date-debut`, `--date-fin` (acceptés, ignorés : toutes les tables Silver) | 0, 1, 2 contrôle en échec | environ 1 min | oui (lecture seule) |
+| Silver (`SILVER`) | idem | `python -m lakehouse.silver.construire --sans-controle` | `--date-debut`, `--date-fin` (`AAAA-MM-JJ hh:mm:ss`, UTC, fin exclue), `--mode {incremental,replay}` | 0, 1 | 2 à 3 min | oui (fenêtre réécrite) |
+| rejeu Kappa (depuis le début de Kafka) | deux commandes à la suite | `python -m lakehouse.bronze.ingerer --mode une-fois --checkpoint s3a://lake/_checkpoints/<nouveau_nom>` puis `python -m lakehouse.silver.construire --mode replay` | voir ci-dessus | 0, 1, 2 | selon le volume | oui (Bronze n'insère que les lignes absentes) |
+
+Les commandes de `SMARTGRID_CMD_*` (une par job de A) sont déclarées dans le service `airflow` de `docker-compose.yml`, préfixées par `docker exec -w /work smartgrid-spark-1`. Les profils `base`, `lac` et `orchestration` doivent être démarrés ensemble. Une tâche Airflow qui reçoit le code 2 ne doit pas être relancée (le contrôle a vu un problème de données).
 
 ### Conventions proposées par B
 - Codes de retour : `0` succès, `1` erreur technique, `2` contrôle qualité en échec (voir CLAUDE.md § 4.2).

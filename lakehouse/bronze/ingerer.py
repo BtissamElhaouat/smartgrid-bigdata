@@ -114,6 +114,9 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("BRONZE_CHECKPOINT", tables.CHECKPOINT_DEFAUT),
         help="point de reprise du flux ; un nouveau dossier relit Kafka depuis le début (rejeu)",
     )
+    # Arguments communs des jobs appelés par Airflow (C-05) : Bronze suit les offsets Kafka, pas des dates.
+    parser.add_argument("--date-debut", help="ignoré (argument commun C-05)")
+    parser.add_argument("--date-fin", help="ignoré (argument commun C-05)")
     parser.add_argument(
         "--max-offsets",
         type=int,

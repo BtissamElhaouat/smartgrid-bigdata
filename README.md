@@ -61,6 +61,16 @@ docker compose --profile lac exec spark python -m lakehouse.silver.construire --
 
 Écrit `silver_*` et `silver_quarantaine_releve` dans `s3a://lake/silver/`, puis lance les contrôles Great Expectations (code de retour 2 s'ils échouent). Les pages Data Docs sont dans `data/qualite/gx/uncommitted/data_docs/local_site/index.html`. Règles et contrat : [docs/decisions.md](docs/decisions.md) (C-04).
 
+## Airflow lance les jobs Spark
+
+Avec les profils `base`, `lac` et `orchestration` démarrés, Airflow exécute les jobs de A par `docker exec` dans le conteneur `spark` (variables `SMARTGRID_CMD_*` du Compose, contrat C-05). Pour essayer un job à la main :
+
+```powershell
+docker compose --profile orchestration exec airflow sh -c '$SMARTGRID_CMD_SILVER --date-debut "2026-11-30 00:00:00" --date-fin "2026-12-01 00:00:00"'
+```
+
+Le socket Docker monté dans Airflow lui donne le contrôle de Docker : réservé à la démonstration locale.
+
 ## Vérifier la pile
 
 Avec les profils `base`, `lac` et `ml` démarrés, et après au moins un envoi du générateur vers Kafka :
