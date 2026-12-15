@@ -75,6 +75,15 @@ Le socket Docker monté dans Airflow lui donne le contrôle de Docker : réserv�
 
 Avec le profil `supervision` (et `orchestration` pour les métriques d'Airflow) : Grafana http://localhost:3000 charge le tableau « Supervision de la chaîne de données » ; Prometheus http://localhost:9090/alerts liste les 9 alertes. Les jobs Bronze et Silver y envoient leurs mesures par le Pushgateway. Détail : [docs/phases/phase_08_restitution.md](docs/phases/phase_08_restitution.md).
 
+## Rejeu Kappa
+
+```powershell
+docker compose --profile lac exec spark python -m scripts.kappa_replay                       # essai sans risque, compare avant et après
+docker compose --profile lac exec spark python -m scripts.kappa_replay --cible production    # reconstruit Bronze et Silver depuis Kafka
+```
+
+Voir [docs/phases/phase_10_rejeu_kappa.md](docs/phases/phase_10_rejeu_kappa.md).
+
 ## Vérifier la pile
 
 Avec les profils `base`, `lac` et `ml` démarrés, et après au moins un envoi du générateur vers Kafka :

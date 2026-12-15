@@ -83,6 +83,7 @@ def test_airflow_lance_spark_par_docker_exec():
         "BRONZE": "lakehouse.bronze.ingerer",
         "SILVER": "lakehouse.silver.construire",
         "QUALITE_SILVER": "quality.executer",
+        "REJEU": "scripts.kappa_replay",
     }.items():
         commande = env[f"SMARTGRID_CMD_{job}"]
         assert commande.startswith(env["SMARTGRID_EXEC_PREFIX"]) and module in commande
