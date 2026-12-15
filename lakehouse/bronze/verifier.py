@@ -8,6 +8,7 @@ Codes de retour : 0 Bronze est fidèle, 1 erreur technique, 2 écart constaté.
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
@@ -51,7 +52,12 @@ def comparer(
     return resultats
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    # Arguments communs des jobs appelés par Airflow (C-05) : le contrôle porte sur tout Bronze.
+    parser.add_argument("--date-debut", help="ignoré (argument commun C-05)")
+    parser.add_argument("--date-fin", help="ignoré (argument commun C-05)")
+    parser.parse_args(argv)
     try:
         spark = SparkSession.builder.appName("bronze-verifier").getOrCreate()
         spark.sparkContext.setLogLevel("ERROR")

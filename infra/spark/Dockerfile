@@ -23,6 +23,9 @@ ADD ${MAVEN}/org/apache/spark/spark-token-provider-kafka-0-10_2.12/3.5.3/spark-t
 ADD ${MAVEN}/org/apache/kafka/kafka-clients/3.4.1/kafka-clients-3.4.1.jar ${JARS}/
 ADD ${MAVEN}/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar ${JARS}/
 
+# Pilote JDBC Postgres (export de la Gold, C-01). Place apres les couches lourdes pour garder le cache.
+ADD ${MAVEN}/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar ${JARS}/
+
 COPY spark-defaults.conf /etc/spark/spark-defaults.conf
 ENV SPARK_CONF_DIR=/etc/spark \
     GIT_PYTHON_REFRESH=quiet \
