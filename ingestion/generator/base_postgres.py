@@ -41,6 +41,8 @@ def load_reference(conn, ref: dict) -> None:
     with conn.cursor() as cur:
         for table, columns in SCHEMA.items():
             cur.execute(f"CREATE TABLE IF NOT EXISTS {table} ({columns})")
+            # Le CDC (Debezium) publie ainsi la ligne complète « avant » une modification.
+            cur.execute(f"ALTER TABLE {table} REPLICA IDENTITY FULL")
         cur.execute(f"TRUNCATE {', '.join(SCHEMA)}")
         for table in SCHEMA:
             frame = ref[table].astype(object)

@@ -79,3 +79,30 @@ Aucun champ n'est nul. Les fichiers `data/historique/mois=AAAA-MM/releve.parquet
 | pic | 0,1 % | puissance multipliée par 3 à 6, index inchangé |
 
 La vérité (`compteur_id`, `mesure_ts`, `type_anomalie`) est écrite dans `data/verite/anomalies.parquet` (historique) et `data/verite/anomalies_direct.jsonl` (direct). Elle sert à vérifier Silver et n'entre pas dans la chaîne.
+
+## Tables Bronze (Delta, `s3a://lake/bronze/<table>`)
+
+Copie fidèle de Kafka : une ligne par message, jamais corrigée ni dédoublonnée. Le message d'origine reste dans `valeur_brute` ; les colonnes typées sont une lecture de confort (nulles si le message est illisible : Silver le met en quarantaine). Une ligne est identifiée par (`_kafka_partition`, `_kafka_offset`) et n'est insérée qu'une fois, même si l'on rejoue Kafka.
+
+Métadonnées d'ingestion, communes à toutes les tables :
+
+| Colonne | Type | Description |
+|---|---|---|
+| `_ingest_ts` | timestamp UTC | instant d'écriture en Bronze |
+| `_source` | chaîne | topic Kafka d'origine |
+| `_kafka_partition`, `_kafka_offset` | entier, entier long | position du message ; clé d'idempotence |
+| `_kafka_ts` | timestamp UTC | horodatage Kafka du message |
+
+`bronze_kafka_releve` (topic `releve`) : `cle`, `valeur_brute`, puis `compteur_id`, `mesure_ts`, `emission_ts`, `index_kwh`, `puissance_kw`, `tension_v` (types de l'événement relevé ci-dessus).
+
+`bronze_cdc_<entite>` pour `poste`, `client`, `contrat`, `compteur`, `intervention` (topics `smartgrid.public.<table>`) :
+
+| Colonne | Description |
+|---|---|
+| `cle`, `valeur_brute` | clé et enveloppe Debezium d'origine |
+| `operation` | `r` instantané initial, `c` création, `u` modification, `d` suppression |
+| `evenement_ts` | instant de la transaction dans Postgres (UTC) |
+| `lsn` | position dans le journal WAL (ordonne les changements d'une même table) |
+| `avant`, `apres` | ligne avant et après le changement, en JSON ; `avant` est nul à la création, `apres` à la suppression |
+
+Dans `avant` et `apres`, les dates sont des entiers (jours depuis le 1er janvier 1970) : Silver les convertit.

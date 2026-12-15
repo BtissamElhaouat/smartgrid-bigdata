@@ -199,7 +199,7 @@ Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/go
 | Emplacement de référence | script SQL d'initialisation de Postgres, connecteur Debezium |
 
 ### Contenu proposé par A
-Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, types, clés et champs personnels dans [data_dictionary.md](data_dictionary.md) ; définition SQL dans `ingestion/generator/base_postgres.py`. Topics Debezium proposés : `smartgrid.public.<table>`.
+Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, types, clés et champs personnels dans [data_dictionary.md](data_dictionary.md) ; définition SQL dans `ingestion/generator/base_postgres.py`. Topics Debezium : `smartgrid.public.<table>` (1 partition, rétention illimitée). Format publié par Debezium en JSON sans schéma : enveloppe `{before, after, source, op, ts_ms}` ; `op` ∈ `r` (instantané), `c`, `u`, `d`. `REPLICA IDENTITY FULL` sur les cinq tables : `before` est la ligne entière. Les dates sont des entiers (jours depuis 1970). Côté lac, une table `bronze_cdc_<table>` par topic ([data_dictionary.md](data_dictionary.md)).
 
 ### Besoins exprimés par B
 - `client.type_client` ∈ {`residentiel`, `commercial`, `industriel`} (axe du cube).

@@ -42,7 +42,11 @@ def test_load_creates_in_dependency_order_then_replaces_content(ref):
         q.split("(")[0].split()[-1] for q in queries if q.startswith("CREATE TABLE")
     ]
     assert created == TABLES
-    assert queries.index(next(q for q in queries if q.startswith("TRUNCATE"))) == 5
+    replicas = [q for q in queries if q.endswith("REPLICA IDENTITY FULL")]
+    assert [q.split()[2] for q in replicas] == TABLES  # CDC : ligne « avant » complète
+    truncate = queries.index(next(q for q in queries if q.startswith("TRUNCATE")))
+    # création et réplication de toutes les tables, avant de vider
+    assert truncate == 2 * len(TABLES)
     inserts = [(q, rows) for q, rows in conn.log if q.startswith("INSERT")]
     assert [q.split()[2] for q, _ in inserts] == TABLES
     assert [len(rows) for _, rows in inserts] == [len(ref[name]) for name in TABLES]
