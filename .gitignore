@@ -36,3 +36,6 @@ airflow/logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- Paquets d'installation telecharges par erreur ---
+*.whl
