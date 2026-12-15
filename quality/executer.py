@@ -17,6 +17,7 @@ from pathlib import Path
 
 from pyspark.sql import SparkSession
 
+from lakehouse import metriques
 from lakehouse.silver import construire
 from quality import controles
 
@@ -35,6 +36,13 @@ def main(argv: list[str] | None = None) -> int:
                 for nom in controles.TABLES
             },
             Path(os.environ.get("QUALITE_DIR", "/work/data/qualite")),
+        )
+        metriques.pousser(
+            "silver_qualite",
+            [
+                ("smartgrid_silver_controle_succes", int(d["succes"]), {"suite": n})
+                for n, d in bilan.items()
+            ],
         )
         spark.stop()
     except Exception as erreur:  # noqa: BLE001 : toute panne technique donne le code 1
