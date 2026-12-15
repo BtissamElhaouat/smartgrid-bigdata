@@ -32,6 +32,7 @@ flowchart LR
     silver_poste["silver_poste"]
     silver_intervention["silver_intervention"]
     silver_effacement_client["silver_effacement_client"]
+    silver_effacement_compteur["silver_effacement_compteur"]
   end
   subgraph gold
     gold_dim_poste["gold_dim_poste"]
@@ -58,6 +59,8 @@ flowchart LR
   bronze_cdc_client --> silver_client
   bronze_cdc_poste --> silver_poste
   bronze_cdc_intervention --> silver_intervention
+  silver_compteur --> silver_effacement_compteur
+  silver_effacement_client --> silver_effacement_compteur
   silver_poste --> gold_dim_poste
   silver_releve --> gold_fact_conso_horaire
   silver_compteur --> gold_fact_conso_horaire
@@ -101,7 +104,8 @@ flowchart LR
 | `silver_client` | silver | A | C-04 | T-01 | oui (A) | Clients pseudonymisés, sans donnée directement identifiante. |
 | `silver_poste` | silver | A | C-04 |  |  | Postes de distribution. |
 | `silver_intervention` | silver | A | C-04 | T-01 |  | État courant des interventions sur les compteurs (niveau équipement, comme bronze_cdc_intervention). |
-| `silver_effacement_client` | silver | B | C-04 | T-01 |  | Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par governance/rgpd/effacement.py. Silver l'applique en filtre lors d'un rejeu Kappa. |
+| `silver_effacement_client` | silver | B | C-04 | T-01 |  | Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par governance/rgpd/effacement.py. Silver (A) écarte ces clients à chaque calcul, rejeu Kappa compris. |
+| `silver_effacement_compteur` | silver | A | C-04 | T-01 |  | Lien compteur → client des clients effacés, avec la période du contrat. Écrit par governance/rgpd/effacement.py avant toute suppression, et complété par Silver à chaque calcul. Silver s'en sert pour écarter les relevés même quand Bronze ne relie plus le compteur au client. |
 | `gold_dim_poste` | gold | B | P-01 |  |  | Dimension des postes, capacité convertie en kW. |
 | `gold_dim_temps` | gold | B | P-01 |  |  | Calendrier horaire (UTC et heure locale de Casablanca). |
 | `gold_fact_conso_horaire` | gold | B | P-01 | T-03 |  | Consommation par poste, type de client et heure. Un segment poste × type avec un seul compteur révèle la consommation d'un client : masquer sous 3 compteurs (seuil k). |
@@ -452,7 +456,7 @@ Traitement : T-01 (Gestion des clients, contrats et compteurs)
 
 ### silver_effacement_client
 
-Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par governance/rgpd/effacement.py. Silver l'applique en filtre lors d'un rejeu Kappa.
+Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par governance/rgpd/effacement.py. Silver (A) écarte ces clients à chaque calcul, rejeu Kappa compris.
 
 Traitement : T-01 (Gestion des clients, contrats et compteurs)  
 Conservée malgré l'effacement : Preuve de l'effacement et seul moyen d'empêcher qu'un rejeu du journal Kafka ne fasse réapparaître le client. Ne contient aucune donnée de consommation.  
@@ -461,6 +465,21 @@ Conservée malgré l'effacement : Preuve de l'effacement et seul moyen d'empêch
 |---|---|
 | `client_pseudo_id` | 🟠 pseudonyme |
 | `demande_ts` | ⚙️ technique |
+
+### silver_effacement_compteur
+
+Lien compteur → client des clients effacés, avec la période du contrat. Écrit par governance/rgpd/effacement.py avant toute suppression, et complété par Silver à chaque calcul. Silver s'en sert pour écarter les relevés même quand Bronze ne relie plus le compteur au client.
+
+Sources : `silver_compteur`, `silver_effacement_client`  
+Traitement : T-01 (Gestion des clients, contrats et compteurs)  
+Conservée malgré l'effacement : Indispensable au filtre de Silver tant que le journal Kafka peut être rejoué. Pseudonymisé, sans donnée de consommation.  
+
+| Colonne | Sensibilité |
+|---|---|
+| `compteur_id` | 🟡 indirect |
+| `client_pseudo_id` | 🟠 pseudonyme |
+| `date_mise_service` | 🟡 indirect |
+| `date_resiliation` | 🟡 indirect |
 
 ## Couche gold
 

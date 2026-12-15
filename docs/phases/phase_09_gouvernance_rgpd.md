@@ -21,7 +21,7 @@ Catalogue de métadonnées (version simplifiée), matrice des rôles et des acc�
 Aucune donnée simulée n'est utilisée : les tests portent sur des règles, des plans et des droits, ceux des rôles sur un Postgres avec des tables vides.
 
 ## 3. Livrables
-- [x] `governance/catalogue/` : catalogue YAML de 26 tables, règles vérifiées par `python -m governance.catalogue`, page générée avec le lignage en Mermaid (D-008).
+- [x] `governance/catalogue/` : catalogue YAML de 28 tables, règles vérifiées par `python -m governance.catalogue`, page générée avec le lignage en Mermaid (D-008).
 - [x] `governance/roles/` : matrice rôles × données × droits ; `postgres_roles.sql` (moindre privilège, droits par colonne, schéma `publication` pour Power BI). Le plan B n'a pas de workspace Fabric.
 - [x] `governance/rgpd/registre.md` : traitements T-01 à T-05, avec la loi 09-08 (CNDP) et le RGPD comme référence.
 - [x] `governance/rgpd/procedure_effacement.md` et `governance/rgpd/effacement.py` : plan, DELETE, VACUUM, vérification par time travel, liste d'effacement.
@@ -40,10 +40,10 @@ Exécution réelle de l'effacement (dans le conteneur Spark du Compose) : voir [
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
-| Règles du catalogue | `python -m governance.catalogue --verifier` | 0 violation ; chaque règle cassée volontairement est détectée | OK : 26 tables, 0 violation ; 6 règles testées (15/12) |
+| Règles du catalogue | `python -m governance.catalogue --verifier` | 0 violation ; chaque règle cassée volontairement est détectée | OK : 28 tables, 0 violation ; 6 règles testées (15/12) |
 | Plan d'effacement | `pytest governance/tests/test_effacement.py` | 8 tables purgées (Bronze → Gold), relevés bornés à la période du compteur, injection SQL refusée | OK (15/12) |
 | Rôles Postgres | `pytest governance/tests/test_roles_postgres.py` | droits conformes à la matrice dans un vrai Postgres 16 ; script rejouable | OK : 5 tests (15/12) |
-| Suite complète | `pytest governance/tests` | tous verts | **26 passed** (15/12, Windows + Docker) |
+| Suite complète | `pytest governance/tests` | tous verts | **29 passed** (15/12, Windows + Docker ; 26 avant l'alignement sur la PR #14 de A) |
 | Depuis un clone vierge | `git clone`, venv neuf, `pip install -r governance/requirements.txt`, puis les commandes de la section 4 | catalogue conforme, plan affiché, tests verts | OK : 0 violation, 8 DELETE au plan, **26 passed** (15/12). Premier essai en échec : le schéma de A importe pandas, d'où l'inclusion de `ingestion/requirements.txt` |
 | Effacement réel | `effacement.py --executer` après DELETE et VACUUM | aucune ligne du client, y compris par time travel | **à faire avec A** (Silver non disponible) |
 
@@ -76,3 +76,4 @@ Exécution réelle de l'effacement (dans le conteneur Spark du Compose) : voir [
 |---|---|
 | 2026-12-15 | Constats : la Bronze CDC garde les PII en clair ; le topic `releve` a une rétention illimitée (un rejeu ferait réapparaître un client effacé) ; `contrat` et `compteur` référencent `client` sans cascade (suppression impossible, d'où l'anonymisation). |
 | 2026-12-15 | Catalogue, rôles, registre et procédure écrits ; 26 tests verts, dont les rôles dans un vrai Postgres 16. |
+| 2026-12-15 | Alignement sur la Silver fusionnée (PR #11 : quarantaine, `silver_intervention`) et sur le filtre d'effacement de A (PR #14) : le script inscrit le client et ses compteurs (`silver_effacement_compteur`) **avant** de supprimer, sinon Silver perdrait le lien compteur → client une fois `bronze_cdc_contrat` purgée ; jour de résiliation inclus, comme Silver ; 29 tests verts. Constat : les topics CDC ont une rétention illimitée, les PII y restent (point ouvert avec A). |
