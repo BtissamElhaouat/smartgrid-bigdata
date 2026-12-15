@@ -30,6 +30,7 @@ flowchart LR
     silver_compteur["silver_compteur"]
     silver_client["silver_client"]
     silver_poste["silver_poste"]
+    silver_intervention["silver_intervention"]
     silver_effacement_client["silver_effacement_client"]
   end
   subgraph gold
@@ -56,6 +57,7 @@ flowchart LR
   bronze_cdc_contrat --> silver_compteur
   bronze_cdc_client --> silver_client
   bronze_cdc_poste --> silver_poste
+  bronze_cdc_intervention --> silver_intervention
   silver_poste --> gold_dim_poste
   silver_releve --> gold_fact_conso_horaire
   silver_compteur --> gold_fact_conso_horaire
@@ -94,10 +96,11 @@ flowchart LR
 | `bronze_cdc_intervention` | bronze | A | C-03 | T-01 |  | Historique CDC des interventions. |
 | `bronze_cdc_poste` | bronze | A | C-03 |  |  | Historique CDC des postes. |
 | `silver_releve` | silver | A | C-04 | T-02 | oui (A) | Relevés nettoyés (doublons, index, pics), manquants imputés. |
-| `silver_quarantaine_releve` | silver | A | C-04 | T-02 | oui (A) | Relevés rejetés par les contrôles qualité (colonnes du brouillon C-04, à confirmer). |
+| `silver_quarantaine_releve` | silver | A | C-04 | T-02 | oui (A) | Relevés rejetés par les contrôles qualité, avec les colonnes Bronze et le motif (C-04 proposé par A). |
 | `silver_compteur` | silver | A | C-04 | T-01 | oui (A) | Compteurs avec le contrat actif dénormalisé et le client pseudonymisé. |
 | `silver_client` | silver | A | C-04 | T-01 | oui (A) | Clients pseudonymisés, sans donnée directement identifiante. |
 | `silver_poste` | silver | A | C-04 |  |  | Postes de distribution. |
+| `silver_intervention` | silver | A | C-04 | T-01 |  | État courant des interventions sur les compteurs (niveau équipement, comme bronze_cdc_intervention). |
 | `silver_effacement_client` | silver | B | C-04 | T-01 |  | Liste des clients effacés (identifiant pseudonymisé et date de la demande), écrite par governance/rgpd/effacement.py. Silver l'applique en filtre lors d'un rejeu Kappa. |
 | `gold_dim_poste` | gold | B | P-01 |  |  | Dimension des postes, capacité convertie en kW. |
 | `gold_dim_temps` | gold | B | P-01 |  |  | Calendrier horaire (UTC et heure locale de Casablanca). |
@@ -361,19 +364,30 @@ Effacement (par A) : `compteur_id = '{compteur_id}' AND mesure_ts >= '{debut}' A
 
 ### silver_quarantaine_releve
 
-Relevés rejetés par les contrôles qualité (colonnes du brouillon C-04, à confirmer).
+Relevés rejetés par les contrôles qualité, avec les colonnes Bronze et le motif (C-04 proposé par A).
 
 Sources : `bronze_kafka_releve`  
 Traitement : T-02 (Collecte et qualité des relevés de consommation)  
-Effacement (par A) : `compteur_id = '{compteur_id}' AND mesure_ts >= '{debut}' AND mesure_ts < '{fin}'`  
+Effacement (par A) : `compteur_id = '{compteur_id}' AND ref_ts >= '{debut}' AND ref_ts < '{fin}'`  
 
 | Colonne | Sensibilité |
 |---|---|
+| `cle` | 🟡 indirect |
+| `valeur_brute` | 🟡 indirect |
 | `compteur_id` | 🟡 indirect |
 | `mesure_ts` | 🟡 indirect |
-| `valeur_brute` | 🟡 indirect |
-| `motif_rejet` | ⚙️ technique |
+| `emission_ts` | 🟡 indirect |
+| `index_kwh` | 🟡 indirect |
+| `puissance_kw` | 🟡 indirect |
+| `tension_v` | 🟡 indirect |
 | `_ingest_ts` | ⚙️ technique |
+| `_source` | ⚙️ technique |
+| `_kafka_partition` | ⚙️ technique |
+| `_kafka_offset` | ⚙️ technique |
+| `_kafka_ts` | ⚙️ technique |
+| `motif` | ⚙️ technique |
+| `ref_ts` | 🟡 indirect |
+| `quarantaine_ts` | ⚙️ technique |
 
 ### silver_compteur
 
@@ -419,6 +433,22 @@ Sources : `bronze_cdc_poste`
 | `latitude` | ⚪ référence |
 | `longitude` | ⚪ référence |
 | `date_mise_service` | ⚪ référence |
+
+### silver_intervention
+
+État courant des interventions sur les compteurs (niveau équipement, comme bronze_cdc_intervention).
+
+Sources : `bronze_cdc_intervention`  
+Traitement : T-01 (Gestion des clients, contrats et compteurs)  
+
+| Colonne | Sensibilité |
+|---|---|
+| `intervention_id` | 🟡 indirect |
+| `compteur_id` | 🟡 indirect |
+| `type_intervention` | 🟡 indirect |
+| `date_ouverture` | 🟡 indirect |
+| `date_cloture` | 🟡 indirect |
+| `statut` | 🟡 indirect |
 
 ### silver_effacement_client
 

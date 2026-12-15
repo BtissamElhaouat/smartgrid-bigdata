@@ -271,17 +271,28 @@ tables:
     contrat: C-04
     traitement: T-02
     sources: [bronze_kafka_releve]
-    description: Relevés rejetés par les contrôles qualité (colonnes du brouillon C-04, à confirmer).
+    description: Relevés rejetés par les contrôles qualité, avec les colonnes Bronze et le motif (C-04 proposé par A).
     effacement:
-      predicat: "compteur_id = '{compteur_id}' AND mesure_ts >= '{debut}' AND mesure_ts < '{fin}'"
+      predicat: "compteur_id = '{compteur_id}' AND ref_ts >= '{debut}' AND ref_ts < '{fin}'"
       par_compteur: true
       par: A
     colonnes:
+      cle: indirect
+      valeur_brute: indirect
       compteur_id: indirect
       mesure_ts: indirect
-      valeur_brute: indirect
-      motif_rejet: technique
+      emission_ts: indirect
+      index_kwh: indirect
+      puissance_kw: indirect
+      tension_v: indirect
       _ingest_ts: technique
+      _source: technique
+      _kafka_partition: technique
+      _kafka_offset: technique
+      _kafka_ts: technique
+      motif: technique
+      ref_ts: indirect
+      quarantaine_ts: technique
 
   - nom: silver_compteur
     couche: silver
@@ -324,6 +335,21 @@ tables:
       latitude: reference
       longitude: reference
       date_mise_service: reference
+
+  - nom: silver_intervention
+    couche: silver
+    proprietaire: A
+    contrat: C-04
+    traitement: T-01
+    sources: [bronze_cdc_intervention]
+    description: État courant des interventions sur les compteurs (niveau équipement, comme bronze_cdc_intervention).
+    colonnes:
+      intervention_id: indirect
+      compteur_id: indirect
+      type_intervention: indirect
+      date_ouverture: indirect
+      date_cloture: indirect
+      statut: indirect
 
   - nom: silver_effacement_client
     couche: silver
