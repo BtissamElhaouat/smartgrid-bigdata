@@ -22,6 +22,18 @@ def _hadoop_home_factice() -> None:
         os.environ["HADOOP_HOME"] = str(dossier)
 
 
+def jars_delta_presents() -> bool:
+    """Vrai si le jar Delta est déjà dans le classpath de pyspark (image Spark de A).
+
+    Dans ce cas, on ne télécharge pas Delta depuis Maven au démarrage : c'est plus rapide,
+    cela marche hors ligne et évite deux versions du même jar.
+    """
+    import pyspark
+
+    dossier = Path(pyspark.__file__).parent / "jars"
+    return any(dossier.glob("delta-spark_*.jar"))
+
+
 def obtenir_spark(app: str = "analytics", delta: bool = False) -> SparkSession:
     """Renvoie la session active (Fabric) ou en crée une petite en local.
 
@@ -51,16 +63,16 @@ def obtenir_spark(app: str = "analytics", delta: bool = False) -> SparkSession:
         .config("spark.ui.showConsoleProgress", "false")
     )
     if delta:
-        from delta import configure_spark_with_delta_pip
-
-        builder = configure_spark_with_delta_pip(
-            builder.config(
-                "spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension"
-            ).config(
-                "spark.sql.catalog.spark_catalog",
-                "org.apache.spark.sql.delta.catalog.DeltaCatalog",
-            )
+        builder = builder.config(
+            "spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension"
+        ).config(
+            "spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog",
         )
+        if not jars_delta_presents():
+            from delta import configure_spark_with_delta_pip
+
+            builder = configure_spark_with_delta_pip(builder)
     spark = builder.getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     return spark

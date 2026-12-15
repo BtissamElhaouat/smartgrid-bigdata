@@ -50,7 +50,7 @@ python -m analytics.build --source silver --sortie delta \
 
 Sous Linux ou macOS, remplacer `.venv/Scripts/python.exe` par `.venv/bin/python`.
 
-Options : `--seuil-surcharge` (100), `--seuil-alerte` (90), `--facteur-puissance` (0.9), `--chemin-delta <dossier>` (sinon, tables du catalogue ou du Lakehouse), `--mock-jours`, `--mock-compteurs-par-poste`.
+Options : `--seuil-surcharge` (100), `--seuil-alerte` (90), `--facteur-puissance` (0.9), `--chemin-delta <dossier>` (sinon, tables du catalogue ou du Lakehouse), `--chemin-silver <dossier>` (Silver de A en Delta, par exemple `s3a://lake/silver` ; défaut : `SMARTGRID_CHEMIN_SILVER`), `--mock-jours`, `--mock-compteurs-par-poste`.
 
 Codes de retour : `0` succès, `1` erreur technique, `2` contrôle de cohérence en échec.
 

@@ -12,7 +12,7 @@ uv pip install --python .venv/Scripts/python.exe -r analytics/requirements.txt  
 .venv/Scripts/python.exe -m pytest analytics/tests            # tests
 ```
 
-Sur Fabric ou Linux : `python -m analytics.build --source silver --sortie delta --date-debut ... --date-fin ...`. Sous Windows, Spark ne peut pas écrire de fichiers sans `winutils.exe` ; tout le reste fonctionne en mémoire.
+Sur Fabric ou Linux : `python -m analytics.build --source silver --sortie delta --date-debut ... --date-fin ...`. Dans la pile locale (plan B), la Silver de A est dans `s3a://lake/silver` : ajouter `--chemin-silver s3a://lake/silver --chemin-delta s3a://lake/gold` (ou la variable `SMARTGRID_CHEMIN_SILVER`), depuis le conteneur Spark : `docker compose --profile lac exec spark python -m analytics.build ...`. Les jars Delta de l'image sont utilisés tels quels, sans téléchargement. Sous Windows, Spark ne peut pas écrire de fichiers sans `winutils.exe` ; tout le reste fonctionne en mémoire.
 
 ## Contenu
 | Chemin | Rôle |
