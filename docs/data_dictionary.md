@@ -106,3 +106,9 @@ Métadonnées d'ingestion, communes à toutes les tables :
 | `avant`, `apres` | ligne avant et après le changement, en JSON ; `avant` est nul à la création, `apres` à la suppression |
 
 Dans `avant` et `apres`, les dates sont des entiers (jours depuis le 1er janvier 1970) : Silver les convertit.
+
+## Tables Silver (Delta, `s3a://lake/silver/<table>`)
+
+Colonnes, clés et règles : contrat C-04 dans [decisions.md](decisions.md). Aucun identifiant direct n'y figure : `client_id` est remplacé par `client_pseudo_id` (HMAC-SHA256 du `client_id` avec le sel de `.env`).
+
+`silver_quarantaine_releve` : relevés écartés, avec `motif` (`compteur_invalide`, `champ_manquant`, `horodatage_non_aligne`, `emission_incoherente`, `puissance_hors_plage`, `tension_hors_plage`, `index_negatif`, `doublon`, `index_decroissant`, `pic_puissance`), `ref_ts` (`mesure_ts`, ou l'horodatage Kafka si le message est illisible) et `quarantaine_ts`.

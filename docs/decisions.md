@@ -20,7 +20,7 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 | C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | À figer |
 | C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | À figer |
 | C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | À figer |
-| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | À figer |
+| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12) |
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
 | P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
@@ -219,11 +219,39 @@ Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, type
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 4 (13 déc.) |
-| Statut | **À figer** |
-| Emplacement de référence | `lakehouse/silver/`, Data Docs Great Expectations |
+| Statut | **Proposé** par A (15/12), à valider par B (réponse aux hypothèses H1 à H6 de P-01) |
+| Emplacement de référence | `lakehouse/silver/`, `quality/controles.py`, Data Docs Great Expectations |
 
-### Contenu attendu (à remplir par A)
-Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple `compteur_id` + `mesure_ts` pour les relevés), colonnes pseudonymisées, règles de nettoyage appliquées, mode d'écriture (append ou merge), partitionnement, et sort réservé aux relevés en retard (par exemple un MERGE dans la fenêtre de N jours).
+### Contenu proposé par A
+Tables Delta dans `s3a://lake/silver/<table>`, produites par `python -m lakehouse.silver.construire`.
+
+| Table | Colonnes | Clé métier | Écriture |
+|---|---|---|---|
+| `silver_releve` | `compteur_id`, `mesure_ts` (UTC, début du pas), `index_kwh`, `puissance_kw`, `tension_v`, `est_impute` | (`compteur_id`, `mesure_ts`) | fenêtre `[--date-debut, --date-fin[` réécrite (`replaceWhere`), donc idempotente |
+| `silver_compteur` | `compteur_id`, `poste_id`, `client_pseudo_id`, `date_mise_service`, `date_resiliation` | `compteur_id` | réécrite entièrement |
+| `silver_client` | `client_pseudo_id`, `type_client` | `client_pseudo_id` | réécrite entièrement |
+| `silver_poste` | `poste_id`, `poste_nom`, `secteur`, `capacite_kva`, `latitude`, `longitude`, `date_mise_service` | `poste_id` | réécrite entièrement |
+| `silver_intervention` | `intervention_id`, `compteur_id`, `type_intervention`, `date_ouverture`, `date_cloture`, `statut` | `intervention_id` | réécrite entièrement |
+| `silver_quarantaine_releve` | colonnes Bronze du relevé, `motif`, `ref_ts`, `quarantaine_ts` | (`_kafka_partition`, `_kafka_offset`) | fenêtre réécrite sur `ref_ts` |
+
+- **Correspond aux hypothèses H1 à H6 de P-01** : mêmes noms et types que les mocks de B ; le contrat actif est dénormalisé dans `silver_compteur` (H4) ; `silver_client` ne contient aucune colonne identifiante (H5).
+- **Règles de nettoyage des relevés** (détail et seuils dans `lakehouse/silver/releves.py`) : quarantaine des relevés illisibles ou hors plage (`compteur_invalide`, `champ_manquant`, `horodatage_non_aligne`, `emission_incoherente`, `puissance_hors_plage`, `tension_hors_plage`, `index_negatif`), des `doublon` (la première émission est gardée), des `index_decroissant` et des `pic_puissance` (puissance éloignée de l'énergie déduite des index : c'est le traitement de l'anomalie `pic`, sinon la Gold voit de fausses surcharges).
+- **Imputation** : un trou d'au plus **4 pas consécutifs** (1 h) est comblé par interpolation linéaire de l'index et de la puissance, la tension reprenant la dernière valeur ; la ligne porte `est_impute = true`. Un trou plus long reste un trou. Les lignes mises en quarantaine deviennent des trous et sont donc comblées de la même façon.
+- **Relevés en retard** : un relevé tardif remplace la valeur imputée dès que sa fenêtre est recalculée. En mode `incremental`, la fenêtre couvre les 3 derniers jours de Bronze (`--jours`) ; au-delà, seul `--mode replay` le voit.
+- **Pseudonymisation** : `client_pseudo_id = HMAC-SHA256(PSEUDONYME_SEL, client_id)` en hexadécimal (64 caractères). Le sel est dans `.env`. À partir d'un `client_id` connu, on recalcule le pseudonyme et on retrouve ses compteurs dans `silver_compteur` puis ses relevés par `compteur_id` : c'est le chemin de l'effacement RGPD (phase 9).
+- **Énergie** : `silver_releve` ne contient pas d'`energie_kwh`. La puissance moyenne reste la mesure (H3) ; l'index sert au contrôle (point ouvert 6 de P-01).
+
+### Garanties
+- Aucune ligne n'est supprimée en silence : tout relevé écarté est dans `silver_quarantaine_releve` avec son motif.
+- `silver_releve` : clé unique, aucune valeur nulle, `mesure_ts` alignée sur 15 min, index ≥ 0 et croissant par compteur, puissance de 0 à 500 kW, tension de 190 à 250 V (contrôlé par Great Expectations à chaque exécution ; code de retour 2 en cas d'échec).
+- Rejeu : relancer la même fenêtre redonne exactement le même résultat.
+- Sur le jeu du générateur (30/11, 400 compteurs) : les 192 doublons, les 77 index incohérents et 37 des 38 pics injectés sont écartés, sans aucun relevé normal écarté à tort.
+
+### Hors contrat
+- Les trous de plus d'une heure ne sont pas comblés : la Gold doit tolérer des pas absents.
+- `est_impute` n'est pas une mesure : ne pas s'en servir pour évaluer le modèle sans le dire.
+- Un relevé plus ancien que la fenêtre incrémentale n'est pris en compte qu'en `replay`.
+- Les données personnelles restent dans Bronze (`bronze_cdc_client`, colonnes `avant` et `apres`) : l'effacement RGPD doit les traiter aussi.
 
 ### Besoins exprimés par B
 - `silver_releve` dédoublonnée sur la clé métier, avec un indicateur de valeur imputée (`est_impute`) si l'on comble des manquants.
@@ -233,6 +261,7 @@ Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple 
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Proposition de A, implémentée et testée sur Bronze réel | A | à valider B |
 
 ---
 

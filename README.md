@@ -51,6 +51,16 @@ docker compose --profile lac exec spark python -m lakehouse.bronze.verifier
 
 `--mode continu` garde l'ingestion en marche (lots de 10 s). Les six tables `bronze_*` sont dans `s3a://lake/bronze/` ; détail dans [docs/data_dictionary.md](docs/data_dictionary.md). Pour rejouer Kafka depuis le début sans doublon : `--checkpoint s3a://lake/_checkpoints/<nouveau_nom>`.
 
+## Silver et qualité
+
+Après l'ingestion vers Bronze :
+
+```powershell
+docker compose --profile lac exec spark python -m lakehouse.silver.construire --mode replay
+```
+
+Écrit `silver_*` et `silver_quarantaine_releve` dans `s3a://lake/silver/`, puis lance les contrôles Great Expectations (code de retour 2 s'ils échouent). Les pages Data Docs sont dans `data/qualite/gx/uncommitted/data_docs/local_site/index.html`. Règles et contrat : [docs/decisions.md](docs/decisions.md) (C-04).
+
 ## Vérifier la pile
 
 Avec les profils `base`, `lac` et `ml` démarrés, et après au moins un envoi du générateur vers Kafka :
