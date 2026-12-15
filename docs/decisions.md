@@ -16,12 +16,12 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 
 | ID | Objet | De → vers | Échéance | Statut |
 |---|---|---|---|---|
-| D-001 à D-006 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé |
+| D-001 à D-007 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé (**D-003 : plan B local décidé le 10/12**) |
 | D-008 | Catalogue versionné et vérifié par des règles (phase 9) | B | 16 déc. | Proposé |
 | C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | À figer |
 | C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | À figer |
 | C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | À figer |
-| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | À figer (précisions de B, 15/12) |
+| C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12), précisions de B (15/12) |
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
 | P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
@@ -72,14 +72,49 @@ Un seul chemin, le flux : toutes les données, y compris le CDC Postgres, passen
 ### D-002 : Médaillon Bronze → Silver → Gold au format Delta (Proposé)
 Le format Delta apporte les transactions ACID, le time travel (utile pour le rejeu et l'audit) ainsi que `DELETE` et `VACUUM` (utiles pour l'effacement RGPD).
 
-### D-003 : Plateforme hybride, avec un plan B décidé à date fixe (Proposé)
-Cible : Docker Compose en local + Fabric. **On décide le 11 déc. à 18 h** si l'on garde Fabric (essai activé, Eventstream et Lakehouse joignables, notebook Spark exécuté) ou si l'on bascule sur le plan B (MinIO + Delta + Spark + MLflow + Superset). Comme le délai est court, une bascule tardive n'est pas tenable.
+### D-003 : Plateforme : **bascule sur le plan B local** (décidé par B le 10/12, à confirmer par A)
+Cible initiale : Docker Compose en local + Fabric. Le go/no-go était prévu le 11 déc. à 18 h ; le test a été fait le 10 déc.
+
+**Résultat du test Fabric (10/12, compte EMSI, tenant « École Marocaine… ») :**
+
+| Élément | Résultat |
+|---|---|
+| Essai Fabric (« Version d'évaluation de Fabric », 59 jours) | ✅ actif |
+| Espace de travail `smartgrid` en licence d'évaluation Fabric | ✅ créé |
+| Lakehouse `lh_smartgrid` (schémas activés, `dbo` par défaut) | ✅ créé |
+| Notebook rattaché au Lakehouse | ✅ créé |
+| Eventstream `es_test_smartgrid` (sans source) | ✅ créé ; ingestion de bout en bout **non testée** |
+| **Exécution d'une cellule Spark** | ❌ `SparkCoreError/FailedToAcquireSession` : « Livy session has failed… forbidden… validating user with Azure AD ». **Code AADSTS500014** (source SparkCoreService), reproduit 2 fois |
+| Test du fuseau `Africa/Casablanca` sur Fabric | ❌ impossible, faute de session Spark |
+
+**Diagnostic :** AADSTS500014 signifie que le *service principal* de la ressource appelée est **désactivé dans le tenant** (Entra ID) : application d'entreprise désactivée par l'administrateur, ou abonnement associé expiré. Seul l'admin du tenant EMSI peut corriger.
+
+**Décision :** sans Spark sur Fabric, il n'y a ni Silver, ni Gold, ni ML dans Fabric. On passe au **plan B local** :
+- **Stockage** : MinIO (S3) + Delta Lake ; tables `bronze_*`, `silver_*`, `gold_*` et `ml_results` au format Delta.
+- **Traitement** : Spark 3.5 + delta-spark 3.2 en PySpark, **dans un conteneur Linux** du Compose. Sous Windows, Spark ne peut pas écrire de fichiers sans `winutils.exe`, que nous n'installons pas ; en local Windows, on teste en mémoire.
+- **Ingestion** : Kafka → Spark Structured Streaming → Bronze (à la place du pont vers Eventstream).
+- **ML** : Spark MLlib + serveur MLflow (artefacts sur MinIO).
+- **Restitution** : voir D-007.
+- **Orchestration** : Airflow lance des `spark-submit` (ou `docker exec`) au lieu de l'API Fabric (C-05).
+
+Le code de B est portable (Spark SQL paramétré, `analytics.build`) : il tournera aussi sur Fabric si Spark y est débloqué.
+
+**Fabric reste une option** si l'admin EMSI débloque AADSTS500014 **avant le 14/12**. Après cette date, on reste sur le plan B jusqu'au rendu (pas de bascule tardive, R-00). Le rapport présentera le test Fabric, l'erreur et la décision : c'est un vrai retour d'expérience d'architecture hybride.
+
+**À tester en parallèle (15 min, sans engagement)** pour garder une part de Fabric :
+1. un notebook en langage **Python** (et non PySpark) : il ne passe peut-être pas par Livy ;
+2. l'envoi d'un fichier Parquet ou Delta dans `lh_smartgrid/Files` (interface web ou OneLake), puis l'affichage via le point de terminaison SQL du Lakehouse.
+
+Si (2) fonctionne, la Gold calculée en local peut être publiée dans OneLake pour un rapport Power BI dans Fabric (variante « hybride allégée »).
 
 ### D-004 : Conventions de nommage (Proposé)
 Celles de la section 4.1 de `CLAUDE.md`.
 
 ### D-005 : Organisation Git (Proposé)
 Une branche par personne et par phase, des PR relues par l'autre membre, `main` protégée, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+
+### D-007 : Restitution en plan B (Proposé, à décider en phase 8)
+Le dashboard métier reste **Power BI** si possible : **Power BI Desktop** (gratuit, Windows) ne dépend pas de Fabric. Proposition : publier les tables Gold et `ml_results` dans un schéma `gold` de Postgres (couche de service, quelques milliers de lignes), lu nativement par Power BI Desktop, et par Superset en secours. Variante : la Gold dans OneLake si le test (2) de D-003 fonctionne.
 
 ### D-006 : Emplacement du code Gold (Proposé, à valider avec A)
 Le code des tables `gold_*` vit dans `analytics/` (B), et non dans `lakehouse/gold/`, pour que la propriété des dossiers reste simple : `lakehouse/` reste entièrement à A.
@@ -121,8 +156,9 @@ Sans Fabric (plan B), il n'y a pas de catalogue Purview. Le catalogue est un fic
 - **Airflow** (webserver + scheduler, en LocalExecutor pour économiser la RAM). `orchestration/dags/` est monté sur `/opt/airflow/dags` et `orchestration/plugins/` sur `/opt/airflow/plugins`. Profil proposé : `orchestration`.
 - Le réseau Docker d'Airflow donne accès à Postgres, Kafka et au Pushgateway (voir C-06).
 - **Prometheus Pushgateway**, ou un autre moyen de publier les métriques des jobs : voir C-06.
-- **Plan B seulement** : MLflow (tracking + artefacts sur MinIO), Spark (driver ≤ 2g) et Superset.
-- Variables pour Fabric : identifiant du workspace, du Lakehouse et du principal de service, **valeurs dans `.env` uniquement**.
+- **Plan B (actif depuis D-003)** : MinIO, Spark 3.5 + delta-spark 3.2 en conteneur Linux (driver ≤ 2g), avec accès à MinIO et à `analytics/` et `ml/` montés ; serveur MLflow (artefacts sur MinIO) ; Superset en secours de Power BI Desktop (D-007).
+- Une **tzdata ≥ 2026c** dans la JVM de l'image Spark (le Maroc est en UTC+0 depuis le 20/09/2026), à vérifier avec le test du fuseau.
+- Variables Fabric (si Fabric est débloqué) : identifiants du workspace et du Lakehouse, **valeurs dans `.env` uniquement**.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
@@ -167,7 +203,7 @@ Sans Fabric (plan B), il n'y a pas de catalogue Purview. Le catalogue est un fic
 | Emplacement de référence | script SQL d'initialisation de Postgres, connecteur Debezium |
 
 ### Contenu proposé par A
-Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, types, clés et champs personnels dans [data_dictionary.md](data_dictionary.md) ; définition SQL dans `ingestion/generator/base_postgres.py`. Topics Debezium proposés : `smartgrid.public.<table>`.
+Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, types, clés et champs personnels dans [data_dictionary.md](data_dictionary.md) ; définition SQL dans `ingestion/generator/base_postgres.py`. Topics Debezium : `smartgrid.public.<table>` (1 partition, rétention illimitée). Format publié par Debezium en JSON sans schéma : enveloppe `{before, after, source, op, ts_ms}` ; `op` ∈ `r` (instantané), `c`, `u`, `d`. `REPLICA IDENTITY FULL` sur les cinq tables : `before` est la ligne entière. Les dates sont des entiers (jours depuis 1970). Côté lac, une table `bronze_cdc_<table>` par topic ([data_dictionary.md](data_dictionary.md)).
 
 ### Besoins exprimés par B
 - `client.type_client` ∈ {`residentiel`, `commercial`, `industriel`} (axe du cube).
@@ -187,11 +223,39 @@ Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, type
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 4 (13 déc.) |
-| Statut | **À figer** |
-| Emplacement de référence | `lakehouse/silver/`, Data Docs Great Expectations |
+| Statut | **Proposé** par A (15/12), à valider par B (réponse aux hypothèses H1 à H6 de P-01) |
+| Emplacement de référence | `lakehouse/silver/`, `quality/controles.py`, Data Docs Great Expectations |
 
-### Contenu attendu (à remplir par A)
-Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple `compteur_id` + `mesure_ts` pour les relevés), colonnes pseudonymisées, règles de nettoyage appliquées, mode d'écriture (append ou merge), partitionnement, et sort réservé aux relevés en retard (par exemple un MERGE dans la fenêtre de N jours).
+### Contenu proposé par A
+Tables Delta dans `s3a://lake/silver/<table>`, produites par `python -m lakehouse.silver.construire`.
+
+| Table | Colonnes | Clé métier | Écriture |
+|---|---|---|---|
+| `silver_releve` | `compteur_id`, `mesure_ts` (UTC, début du pas), `index_kwh`, `puissance_kw`, `tension_v`, `est_impute` | (`compteur_id`, `mesure_ts`) | fenêtre `[--date-debut, --date-fin[` réécrite (`replaceWhere`), donc idempotente |
+| `silver_compteur` | `compteur_id`, `poste_id`, `client_pseudo_id`, `date_mise_service`, `date_resiliation` | `compteur_id` | réécrite entièrement |
+| `silver_client` | `client_pseudo_id`, `type_client` | `client_pseudo_id` | réécrite entièrement |
+| `silver_poste` | `poste_id`, `poste_nom`, `secteur`, `capacite_kva`, `latitude`, `longitude`, `date_mise_service` | `poste_id` | réécrite entièrement |
+| `silver_intervention` | `intervention_id`, `compteur_id`, `type_intervention`, `date_ouverture`, `date_cloture`, `statut` | `intervention_id` | réécrite entièrement |
+| `silver_quarantaine_releve` | colonnes Bronze du relevé, `motif`, `ref_ts`, `quarantaine_ts` | (`_kafka_partition`, `_kafka_offset`) | fenêtre réécrite sur `ref_ts` |
+
+- **Correspond aux hypothèses H1 à H6 de P-01** : mêmes noms et types que les mocks de B ; le contrat actif est dénormalisé dans `silver_compteur` (H4) ; `silver_client` ne contient aucune colonne identifiante (H5).
+- **Règles de nettoyage des relevés** (détail et seuils dans `lakehouse/silver/releves.py`) : quarantaine des relevés illisibles ou hors plage (`compteur_invalide`, `champ_manquant`, `horodatage_non_aligne`, `emission_incoherente`, `puissance_hors_plage`, `tension_hors_plage`, `index_negatif`), des `doublon` (la première émission est gardée), des `index_decroissant` et des `pic_puissance` (puissance éloignée de l'énergie déduite des index : c'est le traitement de l'anomalie `pic`, sinon la Gold voit de fausses surcharges).
+- **Imputation** : un trou d'au plus **4 pas consécutifs** (1 h) est comblé par interpolation linéaire de l'index et de la puissance, la tension reprenant la dernière valeur ; la ligne porte `est_impute = true`. Un trou plus long reste un trou. Les lignes mises en quarantaine deviennent des trous et sont donc comblées de la même façon.
+- **Relevés en retard** : un relevé tardif remplace la valeur imputée dès que sa fenêtre est recalculée. En mode `incremental`, la fenêtre couvre les 3 derniers jours de Bronze (`--jours`) ; au-delà, seul `--mode replay` le voit.
+- **Pseudonymisation** : `client_pseudo_id = HMAC-SHA256(PSEUDONYME_SEL, client_id)` en hexadécimal (64 caractères). Le sel est dans `.env`. À partir d'un `client_id` connu, on recalcule le pseudonyme et on retrouve ses compteurs dans `silver_compteur` puis ses relevés par `compteur_id` : c'est le chemin de l'effacement RGPD (phase 9).
+- **Énergie** : `silver_releve` ne contient pas d'`energie_kwh`. La puissance moyenne reste la mesure (H3) ; l'index sert au contrôle (point ouvert 6 de P-01).
+
+### Garanties
+- Aucune ligne n'est supprimée en silence : tout relevé écarté est dans `silver_quarantaine_releve` avec son motif.
+- `silver_releve` : clé unique, aucune valeur nulle, `mesure_ts` alignée sur 15 min, index ≥ 0 et croissant par compteur, puissance de 0 à 500 kW, tension de 190 à 250 V (contrôlé par Great Expectations à chaque exécution ; code de retour 2 en cas d'échec).
+- Rejeu : relancer la même fenêtre redonne exactement le même résultat.
+- Sur le jeu du générateur (30/11, 400 compteurs) : les 192 doublons, les 77 index incohérents et 37 des 38 pics injectés sont écartés, sans aucun relevé normal écarté à tort.
+
+### Hors contrat
+- Les trous de plus d'une heure ne sont pas comblés : la Gold doit tolérer des pas absents.
+- `est_impute` n'est pas une mesure : ne pas s'en servir pour évaluer le modèle sans le dire.
+- Un relevé plus ancien que la fenêtre incrémentale n'est pris en compte qu'en `replay`.
+- Les données personnelles restent dans Bronze (`bronze_cdc_client`, colonnes `avant` et `apres`) : l'effacement RGPD doit les traiter aussi.
 
 ### Besoins exprimés par B
 - `silver_releve` dédoublonnée sur la clé métier, avec un indicateur de valeur imputée (`est_impute`) si l'on comble des manquants.
@@ -200,14 +264,15 @@ Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple 
 
 ### Précisions demandées par B après la phase 9 (15/12)
 - **Formule de pseudonymisation** : `client_pseudo_id = hmac.new(PSEUDONYME_SEL.encode(), client_id.encode(), hashlib.sha256).hexdigest()` (64 caractères hexadécimaux). Le script d'effacement de B recalcule le pseudonyme avec cette formule (`governance/rgpd/effacement.py`, fonction `pseudonymiser`). Une autre formule le rendrait inopérant.
-- **Liste d'effacement** : Silver écarte tout `client_pseudo_id` présent dans `silver_effacement_client` (écrite par B), et les relevés de ses compteurs pendant la période de son contrat, **en temps normal comme lors d'un rejeu Kappa**. Sinon, le CDC ou le rejeu du topic `releve` (rétention illimitée) fait réapparaître le client.
+- **Liste d'effacement** : Silver écarte tout `client_pseudo_id` présent dans `silver_effacement_client` (écrite par B), et les relevés de ses compteurs pendant la période de son contrat, **en temps normal comme lors d'un rejeu Kappa**. Sinon, le CDC ou le rejeu du topic `releve` (rétention illimitée) fait réapparaître le client. **Pas encore dans la phase 4 fusionnée (PR #11)** : à ajouter par A avant de figer C-04.
 - **Chemins** : `s3a://lake/<couche>/<table>` (par exemple `s3a://lake/silver/silver_releve`), comme la Bronze (`s3a://lake/bronze/...`).
-- **Quarantaine** : `silver_quarantaine_releve` doit contenir `compteur_id` et `mesure_ts`, pour que l'effacement l'atteigne.
+- **Quarantaine** : `silver_quarantaine_releve` doit contenir `compteur_id` et un horodatage, pour que l'effacement l'atteigne. **Satisfait** par la proposition de A (colonnes Bronze et `ref_ts`) ; l'effacement filtre sur `compteur_id` et `ref_ts`.
 - Mesures et `capacite_kva` en `double` (voir la validation de C-03).
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Proposition de A, implémentée et testée sur Bronze réel | A | à valider B |
 
 ---
 
@@ -232,7 +297,7 @@ Pour chaque table `silver_*` : colonnes et types, **clé métier** (par exemple 
 ### Conventions proposées par B
 - Codes de retour : `0` succès, `1` erreur technique, `2` contrôle qualité en échec (voir CLAUDE.md § 4.2).
 - Arguments communs : `--date-debut`, `--date-fin` (ISO 8601, UTC) et `--mode {incremental,replay}`.
-- Notebooks Fabric : appelés par l'API REST Fabric (exécution à la demande d'un élément), avec une cellule de paramètres portant les mêmes noms. En plan B, `spark-submit` dans un conteneur.
+- **Plan B (actif)** : `spark-submit` (ou `docker exec <conteneur spark> python -m ...`) avec ces arguments. Si Fabric est débloqué : notebooks appelés par l'API REST Fabric, avec une cellule de paramètres portant les mêmes noms.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
@@ -363,7 +428,7 @@ Les faits et `gold_dim_temps` sont écrits en Delta avec `replaceWhere` sur la f
 4. Pas des relevés, sens de `mesure_ts` et de `puissance_kw` (H2, H3, C-02).
 5. Valeurs imputées par Silver : comptées dans les mesures, mais tracées par `nb_releves_imputes`.
 6. Énergie calculée par `puissance × pas` ou par différence d'index : il vaudrait mieux que Silver fournisse `energie_kwh` à partir des index (à discuter pour C-04).
-7. **tzdata du runtime Fabric** : vérifier qu'elle est ≥ 2026c (risque R-11).
+7. **tzdata de la JVM qui exécute la Gold** (image Spark du Compose en plan B, ou runtime Fabric) : vérifier qu'elle est ≥ 2026c avec `python -m analytics.verifier_fuseau` (risque R-11).
 8. `gold_profil_conso_client` est recalculé sur la seule fenêtre traitée. Pour un profil sur tout l'historique, il faudra le recalculer à partir d'un fait client horaire (à décider en phase 9).
 9. Un pas manquant coupe un épisode de surcharge, et un épisode à cheval sur deux fenêtres est coupé en deux.
 

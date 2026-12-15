@@ -8,6 +8,9 @@ RUN apt-get update \
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements.txt
 
+COPY requirements-qualite.txt /tmp/requirements-qualite.txt
+RUN pip install --no-cache-dir --default-timeout=120 --retries 10 -r /tmp/requirements-qualite.txt
+
 # Connecteurs placés dans le classpath de Spark : disponibles sans téléchargement au démarrage.
 ENV MAVEN=https://repo1.maven.org/maven2 \
     JARS=/usr/local/lib/python3.11/site-packages/pyspark/jars

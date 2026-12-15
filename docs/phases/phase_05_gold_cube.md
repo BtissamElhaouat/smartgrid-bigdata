@@ -6,7 +6,7 @@
 | Appui | A (Hamza) |
 | Branche(s) | `feat/b-phase5-gold-cube` |
 | Créneau prévu | S2–S3 (12–13 déc.), commencée le 10 déc. sur mocks (voir [planning.md](../planning.md)) |
-| Statut | En cours : terminé sur mocks ; reste le branchement sur Silver (C-04) et l'écriture Delta sur Fabric |
+| Statut | En cours : terminé sur mocks ; reste le branchement sur Silver (C-04) et l'écriture Delta dans le conteneur Spark (plan B, D-003) |
 
 ## 1. Objectif
 Construire les tables `gold_*` et le cube Spark SQL secteur > poste × tranche horaire × type de client, d'abord sur des mocks conformes aux brouillons de contrats, puis sur les tables `silver_*` de A.
@@ -28,7 +28,7 @@ Les mocks (`analytics/mocks/generer.py`) produisent des vues `silver_*` qui port
 - [x] `analytics/gold/controles.py` : conservation de l'énergie (Silver → faits → cube), capacités, postes référencés. Un échec donne le code de retour 2.
 - [x] `analytics/tests/` : 34 tests pytest.
 - [ ] Branchement sur la vraie Silver (après le gel de C-04).
-- [ ] Écriture Delta testée sur Fabric (notebook) ; vérification de la tzdata de la JVM Fabric.
+- [ ] Écriture Delta testée dans le conteneur Spark du Compose (plan B, D-003) ; `python -m analytics.verifier_fuseau` lancé dans ce conteneur (tzdata ≥ 2026c).
 - [ ] P-01 validé avec A.
 
 ## 4. Comment lancer
@@ -43,7 +43,7 @@ export JAVA_HOME="/c/Program Files/Microsoft/jdk-17.0.21.103-hotspot"   # adapte
 # Gold + cube sur mocks, en mémoire, avec résultats des requêtes types (environ 1 min 30)
 .venv/Scripts/python.exe -m analytics.build --source mock
 
-# Sur la vraie Silver, écriture Delta (Fabric, Linux ou Docker ; pas sous Windows, voir ci-dessous)
+# Sur la vraie Silver, écriture Delta : dans le conteneur Spark (plan B), pas sous Windows (voir ci-dessous)
 python -m analytics.build --source silver --sortie delta \
     --date-debut "2026-12-01 00:00:00" --date-fin "2026-12-02 00:00:00"
 ```
@@ -96,7 +96,7 @@ Voir [decisions.md](../decisions.md) (P-01) et [risques.md](../risques.md).
 - [x] Le présent document est à jour
 - [x] Les décisions sont consignées dans `docs/decisions.md` (P-01)
 - [ ] La Gold tourne sur la vraie Silver (C-04 figé)
-- [ ] L'écriture Delta est vérifiée sur Fabric
+- [ ] L'écriture Delta est vérifiée dans le conteneur Spark (plan B)
 - [ ] La PR est relue et approuvée par A
 - [ ] La phase est validée par le binôme en réunion (date : )
 
