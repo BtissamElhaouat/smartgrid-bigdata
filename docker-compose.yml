@@ -52,16 +52,19 @@ services:
     profiles: [base]
     depends_on:
       kafka: {condition: service_healthy}
-    # C-02 : topic des relevés, rétention illimitée pour le rejeu Kappa
+    # C-02 : topic des relevés ; C-03 : un topic par table du CDC (Debezium, préfixe smartgrid.public).
+    # Rétention illimitée partout, pour le rejeu Kappa.
     command:
-      - /opt/kafka/bin/kafka-topics.sh
-      - --bootstrap-server=kafka:19092
-      - --create
-      - --if-not-exists
-      - --topic=releve
-      - --partitions=3
-      - --replication-factor=1
-      - --config=retention.ms=-1
+      - sh
+      - -c
+      - |
+        set -e
+        creer() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
+            --topic "$$1" --partitions "$$2" --replication-factor 1 --config retention.ms=-1
+        }
+        creer releve 3
+        for t in poste client contrat compteur intervention; do creer smartgrid.public.$$t 1; done
 
   connect:
     image: quay.io/debezium/connect:3.0.8.Final

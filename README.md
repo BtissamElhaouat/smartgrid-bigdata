@@ -37,6 +37,20 @@ Les jobs tournent dans le conteneur, où le dépôt est monté sur `/work` :
 docker compose --profile lac exec spark python -m analytics.verifier_fuseau
 ```
 
+## Ingestion vers Bronze
+
+Avec les profils `base` et `lac` démarrés :
+
+```powershell
+.venv\Scripts\python -m ingestion.debezium.connecteur          # une fois : branche le CDC Postgres sur Kafka
+.venv\Scripts\python -m ingestion.generator.generate_data reference --postgres
+.venv\Scripts\python -m ingestion.generator.generate_data publier --date-debut 2026-11-30 --date-fin 2026-12-01
+docker compose --profile lac exec spark python -m lakehouse.bronze.ingerer --mode une-fois
+docker compose --profile lac exec spark python -m lakehouse.bronze.verifier
+```
+
+`--mode continu` garde l'ingestion en marche (lots de 10 s). Les six tables `bronze_*` sont dans `s3a://lake/bronze/` ; détail dans [docs/data_dictionary.md](docs/data_dictionary.md). Pour rejouer Kafka depuis le début sans doublon : `--checkpoint s3a://lake/_checkpoints/<nouveau_nom>`.
+
 ## Vérifier la pile
 
 Avec les profils `base`, `lac` et `ml` démarrés, et après au moins un envoi du générateur vers Kafka :
