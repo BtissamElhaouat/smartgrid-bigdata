@@ -23,10 +23,13 @@ bronze:
 verifier-bronze:
 	docker compose --profile lac exec spark python -m lakehouse.bronze.verifier
 
+silver:
+	docker compose --profile lac exec spark python -m lakehouse.silver.construire --mode replay
+
 test:
 	python -m pytest ingestion/tests infra/tests lakehouse/tests/test_tables.py
 
 test-spark:
 	docker compose --profile lac exec spark python -m pytest lakehouse/tests -q
 
-.PHONY: env up ps down connecteur bronze verifier-bronze test test-spark
+.PHONY: env up ps down connecteur bronze verifier-bronze silver test test-spark
