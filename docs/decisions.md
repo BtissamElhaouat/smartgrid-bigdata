@@ -18,9 +18,9 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 |---|---|---|---|---|
 | D-001 à D-007 | Décisions d'architecture et d'organisation | binôme | 11 déc. | Proposé (**D-003 : plan B local décidé le 10/12**) |
 | D-008 | Catalogue versionné et vérifié par des règles (phase 9) | B | 16 déc. | Proposé |
-| C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | À figer |
-| C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | À figer |
-| C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | À figer |
+| C-01 | Services Docker | A → B | fin phase 1 (11 déc.) | **Validé par B avec réserves** (15/12) |
+| C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | **Figé** (15/12, proposé A, validé B) |
+| C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | **Figé** (15/12, proposé A, validé B) |
 | C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12), précisions de B (15/12) |
 | C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
 | C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
@@ -169,9 +169,18 @@ Sans Fabric (plan B), il n'y a pas de catalogue Purview. Le catalogue est un fic
 - Une **tzdata ≥ 2026c** dans la JVM de l'image Spark (le Maroc est en UTC+0 depuis le 20/09/2026), à vérifier avec le test du fuseau.
 - Variables Fabric (si Fabric est débloqué) : identifiants du workspace et du Lakehouse, **valeurs dans `.env` uniquement**.
 
+### Validation par B (15/12) : validé avec réserves
+Les services demandés par B sont présents (Airflow en LocalExecutor, Pushgateway, statsd-exporter, Spark 3.5.3 + Delta 3.2.1 avec tzdata, MLflow 3.18.1, Postgres). Réserves, à lever avant la phase 7 :
+1. **Airflow ne peut pas lancer Spark** : profils différents (`orchestration` contre `lac`), ni socket Docker ni Spark dans l'image Airflow. Proposition de B dans C-05 : monter `/var/run/docker.sock` dans `airflow`, installer le client Docker, et lancer les jobs par `docker exec -w /work <conteneur spark> python -m ...` ; démarrer `lac` avec `orchestration`.
+2. **Airflow 2.10.5** n'est plus maintenu depuis avril 2026. B proposait Airflow 3.x. **Réponse de A (15/12), acceptée par B** : pas de migration avant le rendu du 20/12 (DAG et Compose à changer, cinq jours restants). On garde 2.10.5, B teste ses DAG dessus (ils restent compatibles 2.10), et le rapport signale qu'elle ne reçoit plus de correctifs de sécurité.
+3. **Variables pour Airflow** à ajouter : `SMARTGRID_MODE`, `SMARTGRID_EXEC_PREFIX`, `SMARTGRID_CHEMIN_DELTA` (`s3a://lake/...`), `SMARTGRID_PUSHGATEWAY_URL=http://pushgateway:9091`.
+4. **Pilote JDBC Postgres** (`org.postgresql:postgresql`) absent de l'image Spark : nécessaire pour exporter la Gold vers Postgres (lue par Power BI Desktop, D-007).
+5. Delta est déjà dans le classpath de l'image : `analytics/spark.py` (B) ne doit plus télécharger le paquet Delta au démarrage. Correctif côté B.
+
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Validé par B avec 5 réserves (lancement de Spark, version d'Airflow, variables, JDBC, Delta) | B | B |
 
 ---
 
@@ -196,9 +205,15 @@ Sans Fabric (plan B), il n'y a pas de catalogue Purview. Le catalogue est un fic
 - Le rattachement d'un compteur à un poste passe par la table compteurs (C-03) et non par l'événement. À confirmer.
 - Une fréquence **fixe et alignée** (par exemple :00, :15, :30, :45), pour pouvoir sommer les puissances des compteurs d'un poste au même pas de temps.
 
+### Validation par B (15/12) : validé
+Conforme à H1, H2 et H3 de P-01 (noms, pas de 15 min aligné, `mesure_ts` = début du pas, `puissance_kw` moyenne). Points pris en compte par B :
+- **Retards jusqu'à 48 h** : le DAG horaire retraite par défaut 3 h, ce qui ne suffit pas. B portera la fenêtre de retraitement de la Gold à **49 h** (écritures idempotentes par `replaceWhere`), ou ajoutera un retraitement quotidien.
+- **Anomalie `pic`** : doit être neutralisée en Silver (C-04), sinon la Gold et le modèle voient de fausses surcharges.
+
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Validé par B (retards de 48 h et pics à traiter) | B | B |
 
 ---
 
@@ -220,9 +235,16 @@ Tables `poste`, `client`, `contrat`, `compteur`, `intervention` : colonnes, type
 - `compteur` : `poste_id` et `client_id` (via le contrat), dates de mise en service et de résiliation.
 - `intervention` : poste ou compteur concerné, type, dates (pour expliquer des anomalies, en option pour le ML).
 
+### Validation par B (15/12) : validé
+Conforme à H4, H5 et H6 de P-01 : `type_client` ∈ {`residentiel`, `commercial`, `industriel`}, `poste.secteur`, `capacite_kva` (× 0,9 en kW), coordonnées, dates de mise en service et de résiliation. Demandes pour C-04 (Silver) :
+- `capacite_kva` et les mesures en **double** (et non `DECIMAL`) dans Silver, comme les mocks de B, pour le ML (VectorAssembler).
+- Préciser le traitement d'un contrat `suspendu` : B suppose que le compteur reste rattaché à son poste et que sa charge compte.
+- `intervention` n'est pas utilisée par la Gold ni par le modèle pour l'instant.
+
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Validé par B (types en double et contrat suspendu à préciser en C-04) | B | B |
 
 ---
 
@@ -310,6 +332,16 @@ Après un rejeu en production, la Gold se recalcule (DAG `rejeu_kappa` de B). Le
 - Codes de retour : `0` succès, `1` erreur technique, `2` contrôle qualité en échec (voir CLAUDE.md § 4.2).
 - Arguments communs : `--date-debut`, `--date-fin` (ISO 8601, UTC) et `--mode {incremental,replay}`.
 - **Plan B (actif)** : `spark-submit` (ou `docker exec <conteneur spark> python -m ...`) avec ces arguments. Si Fabric est débloqué : notebooks appelés par l'API REST Fabric, avec une cellule de paramètres portant les mêmes noms.
+
+### Proposition détaillée de B (15/12), à valider par A
+Mécanisme, déjà testé par B avec Airflow 3.4 et un conteneur Spark séparé :
+- Chaque tâche Airflow lance `SMARTGRID_EXEC_PREFIX` + `python -m <module> <arguments>`, avec `SMARTGRID_EXEC_PREFIX="docker exec -w /work smartgrid-spark-1"` (nom réel du conteneur `spark` du Compose).
+- Côté Compose (A) : socket `/var/run/docker.sock` monté dans `airflow`, client Docker dans l'image Airflow, profils `lac` et `orchestration` démarrés ensemble.
+- Jobs de A : A renseigne une variable par job, sans modifier le code de B. Exemple : `SMARTGRID_CMD_BRONZE="docker exec -w /work smartgrid-spark-1 python -m lakehouse.bronze.ingerer"`. Airflow ajoute `--date-debut` et `--date-fin` (UTC, `AAAA-MM-JJ hh:mm:ss`). Jobs attendus : `INGESTION_VERIFIER`, `BRONZE`, `QUALITE_SILVER`, `SILVER`.
+- Codes de retour : `2` (contrôle en échec) fait échouer la tâche **sans** nouvelle tentative ; `1` déclenche 2 nouvelles tentatives à 2 min d'intervalle.
+- Alternative si A refuse le socket Docker (droits élevés pour Airflow) : installer Spark et Delta dans l'image Airflow et lancer les jobs dans le conteneur Airflow (préfixe vide). Plus lourd en RAM.
+
+**Réponse de A (15/12)** : socket Docker accepté. C'est un compromis : un conteneur qui a le socket contrôle tout Docker sur le PC. Il est acceptable pour une démonstration locale dont tous les ports écoutent sur `127.0.0.1`, à condition de le noter dans le rapport. Le pilote JDBC Postgres et les variables `SMARTGRID_*` du service Airflow seront ajoutés par A après la phase 4. **Fait par A dans la PR #13** : voir la table des jobs ci-dessus.
 
 ### Historique
 | Date | Changement | Auteur | Validé par |
