@@ -111,7 +111,14 @@ Si (2) fonctionne, la Gold calculée en local peut être publiée dans OneLake p
 Celles de la section 4.1 de `CLAUDE.md`.
 
 ### D-005 : Organisation Git (Proposé)
-Une branche par personne et par phase, des PR relues par l'autre membre, `main` protégée, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+Une branche par personne et par phase, des PR relues par l'autre membre, chacun commite sous sa propre identité, et Claude Code ne fusionne jamais.
+
+`main` est protégée **par convention**, sans GitHub Pro : la protection de branche n'est pas disponible pour un dépôt privé sur un compte gratuit.
+- Pas de push direct sur `main`.
+- Une PR est fusionnée par le relecteur, jamais par son auteur.
+- Un hook `.githooks/pre-push` bloque les pushs sur `main` en local (activation : `git config core.hooksPath .githooks`).
+
+Limite connue : le hook n'empêche pas une fusion faite depuis l'interface GitHub. La PR #1 (phase 0) a été fusionnée avant relecture et est relue après coup.
 
 ### D-007 : Restitution en plan B (Proposé, à décider en phase 8)
 Le dashboard métier reste **Power BI** si possible : **Power BI Desktop** (gratuit, Windows) ne dépend pas de Fabric. Proposition : publier les tables Gold et `ml_results` dans un schéma `gold` de Postgres (couche de service, quelques milliers de lignes), lu nativement par Power BI Desktop, et par Superset en secours. Variante : la Gold dans OneLake si le test (2) de D-003 fonctionne.

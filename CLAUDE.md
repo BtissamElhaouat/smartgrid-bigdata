@@ -47,6 +47,7 @@ La répartition détaillée par phase est dans [docs/planning.md](docs/planning.
 ├── docker-compose.yml         A   (+ docker-compose.*.yml, profils)
 ├── .env.example               A   (variables sans valeur secrète)
 ├── .gitignore                 partagé : PR obligatoire
+├── .githooks/                 partagé : PR obligatoire (pre-push qui bloque les pushs sur main)
 ├── infra/                     A   configuration des services, scripts Fabric
 ├── ingestion/                 A   générateur, producteurs Kafka, Debezium, pont Eventstream
 ├── quality/                   A   suites Great Expectations, Data Docs
@@ -104,7 +105,11 @@ La répartition détaillée par phase est dans [docs/planning.md](docs/planning.
 ## 5. Git et identité des commits
 
 - **Branches** : une par personne et par phase, `feat/a-phaseN-<sujet>` ou `feat/b-phaseN-<sujet>`. Les correctifs passent par `fix/<a|b>-<sujet>`.
-- `main` est **protégée** : on fusionne uniquement par pull request relue et approuvée par l'autre membre. **Claude ne fusionne jamais.**
+- `main` est **protégée par convention** : le dépôt est privé sur un compte gratuit, donc GitHub ne bloque rien techniquement.
+  - On ne pousse jamais directement sur `main`.
+  - On fusionne uniquement par pull request, **relue et approuvée par l'autre membre**, et c'est le relecteur qui fusionne : l'auteur ne fusionne pas sa propre PR.
+  - Garde-fou local : le hook `.githooks/pre-push` refuse tout push sur `main`. Chacun l'active une fois par clone avec `git config core.hooksPath .githooks`.
+  - **Claude ne fusionne jamais.**
 - **Identité** : chacun commite sous son propre nom et son propre email. Avant le premier commit d'une session, vérifier `git config user.name` et `git config user.email`. Un commit fait par Claude Code est fait sous l'identité de la personne qui utilise la session, **sans ajouter d'autre auteur ni de ligne `Co-Authored-By`**. L'historique git alimente la fiche de contribution individuelle.
 - **Messages** : Conventional Commits en français, `type(portée): résumé à l'impératif`. Types : `feat`, `fix`, `docs`, `test`, `refactor`, `chore`. La portée est le dossier : `feat(analytics): ajouter la table gold_fact_charge_poste_horaire`.
 - Commits petits et cohérents. Pas de fichier de données, de `.env` ni de sortie volumineuse dans git.
@@ -115,7 +120,7 @@ Une session Claude Code par phase. Dans l'ordre :
 
 1. **Lire** `CLAUDE.md`, `docs/decisions.md`, puis le document de la phase (`docs/phases/phase_XX_*.md`) et ceux des phases dont elle dépend.
 2. **Vérifier les contrats** consommés par la phase. Si l'un d'eux n'est pas « Figé » : s'arrêter et le signaler. On peut seulement travailler sur des **mocks conformes au brouillon du contrat**, en le notant dans le document de phase.
-3. **Vérifier l'identité git** et se placer sur la branche `feat/<a|b>-phaseN-<sujet>` créée depuis `main` à jour.
+3. **Vérifier l'identité git** et que `git config core.hooksPath` vaut `.githooks`, puis se placer sur la branche `feat/<a|b>-phaseN-<sujet>` créée depuis `main` à jour.
 4. **Planifier** : présenter un plan court (fichiers créés ou modifiés, tests, risques) avant d'écrire du code.
 5. **Implémenter dans son périmètre seulement.** Un besoin dans le dossier de l'autre devient une proposition écrite, ou une PR qu'il doit approuver.
 6. **Tester depuis un clone vierge** : `git clone` dans un dossier temporaire, copier `.env.example` vers `.env`, lancer les commandes de la section « Comment lancer » du document de phase et les tests. Consigner le résultat réel, y compris les échecs.
