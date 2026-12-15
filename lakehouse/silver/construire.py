@@ -29,7 +29,7 @@ from pyspark.sql import functions as F
 from lakehouse.bronze import tables as bronze
 from quality import controles
 
-from . import referentiel, releves
+from . import effacement, referentiel, releves
 
 RACINE_DEFAUT = "s3a://lake/silver"
 MARGE = timedelta(
@@ -87,7 +87,9 @@ def _lire_bronze(spark: SparkSession, table: str) -> DataFrame | None:
     return spark.read.format("delta").load(cible)
 
 
-def construire_referentiel(spark: SparkSession) -> dict[str, int]:
+def construire_referentiel(spark: SparkSession) -> tuple[dict[str, int], DataFrame]:
+    """Écrit le référentiel Silver sans les clients effacés. Rend les lignes écrites et les
+    compteurs à écarter des relevés (voir `effacement.py`)."""
     sel = referentiel.sel_pseudonymisation()
     etats = {}
     for entite in referentiel.CLES:
@@ -97,15 +99,23 @@ def construire_referentiel(spark: SparkSession) -> dict[str, int]:
                 f"Bronze vide : {bronze.table_cdc(entite)} (lancer l'ingestion)"
             )
         etats[entite] = referentiel.etat_courant(cdc, entite).cache()
+
+    liste = effacement.lire_liste(spark, chemin(effacement.TABLE_LISTE))
+    compteurs = referentiel.silver_compteur(etats["compteur"], etats["contrat"], sel)
+    effaces = effacement.compteurs_a_ecarter(
+        spark, compteurs, liste, chemin(effacement.TABLE_COMPTEURS)
+    )
     sorties = {
         "silver_poste": referentiel.silver_poste(etats["poste"]),
-        "silver_client": referentiel.silver_client(etats["client"], sel),
-        "silver_compteur": referentiel.silver_compteur(
-            etats["compteur"], etats["contrat"], sel
+        "silver_client": effacement.ecarter_clients(
+            referentiel.silver_client(etats["client"], sel), liste
         ),
-        "silver_intervention": referentiel.silver_intervention(etats["intervention"]),
+        "silver_compteur": effacement.ecarter_clients(compteurs, liste),
+        "silver_intervention": effacement.ecarter_compteurs_sans_periode(
+            referentiel.silver_intervention(etats["intervention"]), effaces
+        ),
     }
-    return {table: _ecrire_complet(df, table) for table, df in sorties.items()}
+    return {table: _ecrire_complet(df, table) for table, df in sorties.items()}, effaces
 
 
 def _fenetre(
@@ -137,7 +147,12 @@ def _fenetre(
 
 
 def construire_releves(
-    spark: SparkSession, debut: str | None, fin: str | None, mode: str, jours: int
+    spark: SparkSession,
+    debut: str | None,
+    fin: str | None,
+    mode: str,
+    jours: int,
+    effaces: DataFrame | None = None,
 ) -> dict:
     lignes = _lire_bronze(spark, bronze.TABLE_RELEVE)
     if lignes is None:
@@ -149,6 +164,8 @@ def construire_releves(
         F.lit(d - MARGE).cast("timestamp"), F.lit(f + MARGE).cast("timestamp")
     )
     lus = lignes.filter(marge).drop("_ref_ts")
+    if effaces is not None:
+        lus = effacement.ecarter_compteurs(lus, effaces, "mesure_ts")
     valides, rejets = releves.classer(lus)
     silver = releves.imputer(valides)
 
@@ -196,9 +213,9 @@ def main(argv: list[str] | None = None) -> int:
         spark = SparkSession.builder.appName("silver").getOrCreate()
         spark.sparkContext.setLogLevel("ERROR")
         spark.conf.set("spark.sql.session.timeZone", "UTC")
-        reference = construire_referentiel(spark)
+        reference, effaces = construire_referentiel(spark)
         bilan = construire_releves(
-            spark, args.date_debut, args.date_fin, args.mode, args.jours
+            spark, args.date_debut, args.date_fin, args.mode, args.jours, effaces
         )
         bilan["referentiel"] = reference
         taux = bilan["quarantaine"] / max(bilan["lignes_bronze"], 1)
