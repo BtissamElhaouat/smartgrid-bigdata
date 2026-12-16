@@ -112,7 +112,7 @@ def construire_referentiel(spark: SparkSession) -> tuple[dict[str, int], DataFra
         "silver_client": effacement.ecarter_clients(
             referentiel.silver_client(etats["client"], sel), liste
         ),
-        "silver_compteur": effacement.ecarter_clients(compteurs, liste),
+        "silver_compteur": effacement.ecarter_du_referentiel(compteurs, liste, effaces),
         "silver_intervention": effacement.ecarter_compteurs_sans_periode(
             referentiel.silver_intervention(etats["intervention"]), effaces
         ),

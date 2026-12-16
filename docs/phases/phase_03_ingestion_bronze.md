@@ -82,3 +82,4 @@ Choix de conception :
 |---|---|
 | 2026-12-15 | Phase 3 écrite sur les brouillons C-02 et C-03 (non figés) ; Eventstream remplacé par Spark Streaming (D-003). |
 | 2026-12-15 | Avant d'avoir `REPLICA IDENTITY FULL`, `avant` était vide pour les colonnes hors clé : corrigé dans le chargement Postgres. |
+| 2026-12-16 | Droit à l'effacement : sans filtre, un rejeu remettait dans Bronze un client effacé. Bronze écarte ses événements CDC et ses relevés (`lakehouse/bronze/effacement.py`). Essai sur une pile avec un client effacé : vérificateur et rejeu Kappa au vert ; 63 tests Spark réussis. |

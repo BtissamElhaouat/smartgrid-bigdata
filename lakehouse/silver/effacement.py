@@ -17,6 +17,8 @@ aussi retirer les lignes de Bronze qui permettaient de le recalculer.
 
 from __future__ import annotations
 
+import os
+
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
@@ -28,6 +30,39 @@ COLONNES_COMPTEURS = [
     "date_mise_service",
     "date_resiliation",
 ]
+
+
+def chemin(table: str) -> str:
+    """Emplacement d'une table Silver (même racine que `construire.racine()`)."""
+    return f"{os.environ.get('SILVER_ROOT', 's3a://lake/silver').rstrip('/')}/{table}"
+
+
+def lire_compteurs(spark: SparkSession, liste: DataFrame) -> DataFrame | None:
+    """Compteurs mémorisés des clients de la liste ; None tant que rien n'est mémorisé."""
+    from delta.tables import DeltaTable
+
+    memoire = chemin(TABLE_COMPTEURS)
+    if not DeltaTable.isDeltaTable(spark, memoire):
+        return None
+    lus = spark.read.format("delta").load(memoire).select(*COLONNES_COMPTEURS)
+    return lus.join(liste, "client_pseudo_id", "left_semi")
+
+
+def ecarter_du_referentiel(
+    compteurs: DataFrame, liste: DataFrame, effaces: DataFrame
+) -> DataFrame:
+    """`silver_compteur` sans les clients effacés.
+
+    Bronze ne garde plus leurs contrats : un compteur effacé peut arriver sans titulaire
+    (`client_pseudo_id` nul). Il est alors reconnu par son `compteur_id`.
+    """
+    reste = ecarter_clients(compteurs, liste)
+    ids = effaces.select("compteur_id").distinct().withColumn("_efface", F.lit(True))
+    return (
+        reste.join(ids, "compteur_id", "left")
+        .filter(F.col("client_pseudo_id").isNotNull() | F.col("_efface").isNull())
+        .select(*compteurs.columns)
+    )
 
 
 def lire_liste(spark: SparkSession, chemin: str) -> DataFrame:

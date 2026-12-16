@@ -30,3 +30,9 @@ def spark(tmp_path_factory):
     )
     yield session
     session.stop()
+
+
+@pytest.fixture(autouse=True)
+def silver_isole(tmp_path, monkeypatch):
+    """Aucun test ne lit la liste d'effacement réelle (`s3a://lake/silver`) de la pile."""
+    monkeypatch.setenv("SILVER_ROOT", (tmp_path / "silver-isole").as_posix())
