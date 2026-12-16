@@ -21,7 +21,7 @@ Fiabiliser la démo : tests de chaque périmètre, script de bout en bout, démo
 ## 3. Livrables
 - [x] `scripts/e2e.sh` (A) : parcours complet sur une pile neuve ; `--demo` en fait le script de démonstration (commentaires et pause avant chaque étape)
 - [x] `scripts/gold_depuis_silver.py` et `scripts/verifier_e2e.py` (A) : la Gold de B lit les vraies tables Silver ; contrôles de fin de parcours
-- [ ] Tests B : `analytics/tests`, `ml/tests`, `orchestration/tests`, `governance/` (vérification de l'effacement)
+- [x] Tests B : `analytics/tests`, `ml/tests`, `orchestration/tests`, `governance/` (vérification de l'effacement) : 141 réussis (16/12)
 - [x] README : « Tout essayer d'un coup » (A)
 
 ## 4. Comment lancer
@@ -41,6 +41,8 @@ Options : `--jours N` (jours publiés, 14 par défaut ; la prévision en exige 1
 | Durée | idem | environ 25 min | 22 min au premier essai ; le second a duré 87 min parce que le PC s'est mis en veille 65 min pendant l'effacement |
 | E2E depuis un clone vierge | `scripts/e2e.sh` | succès | OK (16/12) en 22 min 18 s : clone neuf depuis GitHub (PR #19 et #20 et `main` réunis en local), `.venv` et `.env` créés par le script, mêmes nombres de lignes que le 15/12. Images Docker déjà présentes sur le PC : leur construction n'est pas couverte |
 | Mode `--demo` | `bash scripts/e2e.sh --demo` | pauses et commentaires | Commentaires affichés et parcours réussi (16/12), entrées envoyées automatiquement : **les pauses au clavier restent à essayer** |
+| Tests de B (Windows, Spark `local[2]`) | `pytest analytics/tests`, `pytest ml/tests`, `pytest governance/tests`, `pytest orchestration/tests` | tout réussi | **141 réussis** (16/12) : analytics 46 (dont 4 pour les indicateurs du rejeu, PR de la phase 10), ml 28, governance 29, orchestration 38 et 1 ignoré (chargement des DAG, qui demande Airflow : 41 réussis dans le vrai Airflow 2.10.5) ; ruff OK |
+| Démo d'effacement réelle | `governance.rgpd.effacement` puis `governance.rgpd.etat_client` | client à 0 partout, y compris en time travel | OK (16/12) sur CLI-000001 : 0 ligne dans les 8 tables après effacement ; Silver reconstruite ensuite sans le faire revenir. **Devant le jury, prendre CLI-000002** |
 
 ## 6. Décisions et contrats produits
 Voir [decisions.md](../decisions.md). Trouvé en assemblant les deux moitiés :
