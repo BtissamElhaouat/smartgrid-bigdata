@@ -40,10 +40,10 @@ def _chaine(dag):
 
 def test_ordre_bout_en_bout(dagbag):
     assert _chaine(dagbag.dags["smartgrid_bout_en_bout"]) == [
-        "ingestion_verifier",
         "bronze",
-        "qualite_silver",
+        "ingestion_verifier",
         "silver",
+        "qualite_silver",
         "gold",
         "scoring",
         "collecte_metriques",
@@ -59,7 +59,19 @@ def test_ordre_entrainement(dagbag):
     ]
 
 
-@pytest.mark.parametrize("dag_id", ["smartgrid_bout_en_bout", "smartgrid_entrainement"])
+def test_ordre_rejeu(dagbag):
+    assert _chaine(dagbag.dags["rejeu_kappa"]) == [
+        "rejeu",
+        "gold",
+        "scoring",
+        "collecte_metriques",
+    ]
+    assert getattr(dagbag.dags["rejeu_kappa"], "schedule_interval", None) is None
+
+
+@pytest.mark.parametrize(
+    "dag_id", ["smartgrid_bout_en_bout", "smartgrid_entrainement", "rejeu_kappa"]
+)
 def test_reglages_communs(dagbag, dag_id):
     dag = dagbag.dags[dag_id]
     assert dag.catchup is False

@@ -18,26 +18,16 @@ def test_fenetre_alignee_sur_l_heure_et_en_utc():
 
 
 @pytest.mark.parametrize(
-    "nom", ["ingestion_verifier", "bronze", "qualite_silver", "silver"]
+    "nom", ["bronze", "ingestion_verifier", "silver", "qualite_silver", "rejeu"]
 )
-def test_jobs_de_a_simules_en_mock(nom):
+def test_job_de_a_sans_commande_echoue_clairement(nom):
     assert JOBS[nom].proprietaire == "A"
-    assert construire_commande(nom, FENETRE, {}) is None
-
-
-def test_job_de_a_sans_commande_en_mode_reel_echoue_clairement():
-    with pytest.raises(RuntimeError, match="SMARTGRID_CMD_BRONZE"):
-        construire_commande("bronze", FENETRE, {"SMARTGRID_MODE": "reel"})
-
-
-def test_mode_inconnu_refuse():
-    with pytest.raises(ValueError):
-        construire_commande("bronze", FENETRE, {"SMARTGRID_MODE": "prod"})
+    with pytest.raises(RuntimeError, match=f"SMARTGRID_CMD_{nom.upper()}"):
+        construire_commande(nom, FENETRE, {})
 
 
 def test_commande_de_a_fournie_par_variable_sans_prefixe():
     env = {
-        "SMARTGRID_MODE": "reel",
         "SMARTGRID_CMD_BRONZE": "python -m lakehouse.bronze.job --mode incremental",
         "SMARTGRID_EXEC_PREFIX": "docker exec smartgrid-spark",
     }
@@ -54,38 +44,40 @@ def test_commande_de_a_fournie_par_variable_sans_prefixe():
     ]
 
 
-def test_gold_en_mock_avec_prefixe_spark():
-    env = {
-        "SMARTGRID_EXEC_PREFIX": "docker exec -w /work smartgrid-spark",
-        "SMARTGRID_CHEMIN_DELTA": "/data/delta",
-    }
+def test_gold_lit_la_vraie_silver_avec_prefixe_spark():
+    env = {"SMARTGRID_EXEC_PREFIX": "docker exec -w /work smartgrid-spark-1"}
     assert construire_commande("gold", FENETRE, env) == [
         "docker",
         "exec",
         "-w",
         "/work",
-        "smartgrid-spark",
+        "smartgrid-spark-1",
         "python",
         "-m",
         "analytics.build",
+        "--source",
+        "silver",
+        "--chemin-silver",
+        "s3a://lake/silver",
         "--sortie",
         "delta",
         "--chemin-delta",
-        "/data/delta",
+        "s3a://lake/gold",
         "--date-debut",
         "2026-12-11 11:00:00",
         "--date-fin",
         "2026-12-11 14:00:00",
-        "--source",
-        "mock",
-        "--mock-jours",
-        "26",
     ]
 
 
-def test_gold_en_mode_reel_lit_la_silver():
-    argv = construire_commande("gold", FENETRE, {"SMARTGRID_MODE": "reel"})
-    assert argv[-2:] == ["--source", "silver"]
+def test_chemins_du_lac_configurables():
+    env = {
+        "SMARTGRID_CHEMIN_GOLD": "s3a://autre/gold",
+        "SMARTGRID_CHEMIN_SILVER": "s3a://autre/silver",
+    }
+    argv = construire_commande("gold", FENETRE, env)
+    assert argv[argv.index("--chemin-silver") + 1] == "s3a://autre/silver"
+    assert argv[argv.index("--chemin-delta") + 1] == "s3a://autre/gold"
 
 
 def test_scoring_a_la_fin_de_la_fenetre_sans_arguments_de_fenetre():
@@ -94,7 +86,7 @@ def test_scoring_a_la_fin_de_la_fenetre_sans_arguments_de_fenetre():
     assert argv[argv.index("--scoring-ts") + 1] == "2026-12-11 14:00:00"
     assert argv[argv.index("--etape") + 1] == "scoring"
     assert "--date-debut" not in argv
-    assert argv[argv.index("--chemin-delta") + 1] == "/work/data/delta"
+    assert argv[argv.index("--chemin-delta") + 1] == "s3a://lake/gold"
 
 
 def test_collecte_appelee_comme_module_du_depot():

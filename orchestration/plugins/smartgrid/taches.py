@@ -12,7 +12,8 @@ from .execution import executer
 from .jobs import construire_commande, fenetre_traitement
 
 LOG = logging.getLogger("smartgrid.taches")
-FENETRE_DEFAUT_H = 3
+# Relevés en retard jusqu'à 48 h (C-02) : 49 h retraitées à chaque exécution.
+FENETRE_DEFAUT_H = 49
 
 
 def fin_de_fenetre(context: Mapping[str, Any]) -> datetime | None:
@@ -30,11 +31,4 @@ def lancer_job(nom: str, **context: Any) -> None:
     fenetre = fenetre_traitement(fin_de_fenetre(context), heures)
     LOG.info("job %s, fenêtre [%s, %s[ UTC", nom, fenetre.debut_str, fenetre.fin_str)
     argv = construire_commande(nom, fenetre)
-    if argv is None:
-        LOG.warning(
-            "job %s de A SIMULÉ : contrat C-05 non figé (SMARTGRID_MODE=mock). "
-            "Rien n'est exécuté.",
-            nom,
-        )
-        return
     executer(argv, cwd=os.environ.get("SMARTGRID_REPERTOIRE") or None)

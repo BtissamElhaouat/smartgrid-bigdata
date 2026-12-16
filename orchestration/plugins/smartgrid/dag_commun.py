@@ -38,8 +38,8 @@ def parametres(fenetre_h: int = FENETRE_DEFAUT_H) -> dict:
             minimum=1,
             maximum=24 * 90,
             description=(
-                "Heures retraitées, terminées à la fin de l'intervalle. 3 h absorbent les "
-                "relevés en retard ; 720 h (30 jours) initialisent la Gold."
+                "Heures retraitées, terminées à la fin de l'intervalle. 49 h absorbent les "
+                "relevés en retard (jusqu'à 48 h, C-02) ; 720 h (30 jours) initialisent la Gold."
             ),
         )
     }

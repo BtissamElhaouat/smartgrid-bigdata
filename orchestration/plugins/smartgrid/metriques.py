@@ -98,7 +98,12 @@ def pousser(
     ne doit pas faire échouer le pipeline qu'elle observe.
     """
     texte = format_exposition(metriques)
-    url = url if url is not None else os.environ.get("SMARTGRID_PUSHGATEWAY_URL", "")
+    url = (
+        url
+        if url is not None
+        else os.environ.get("SMARTGRID_PUSHGATEWAY_URL")
+        or os.environ.get("PUSHGATEWAY_URL", "")
+    )
     if not url:
         LOG.info("SMARTGRID_PUSHGATEWAY_URL absent : métriques non envoyées\n%s", texte)
         return False

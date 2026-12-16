@@ -1,8 +1,8 @@
-"""DAG horaire de bout en bout : ingestion → qualité → Silver → Gold → scoring → supervision.
+"""DAG horaire de bout en bout : Bronze → vérification → Silver → qualité → Gold → scoring → métriques.
 
-Les quatre premières tâches appellent les jobs de A (contrat C-05). Tant que C-05 n'est pas
-figé et que SMARTGRID_MODE vaut `mock`, elles sont simulées et la Gold est construite sur
-les données simulées d'analytics/.
+Les quatre premières tâches appellent les jobs de A (contrat C-05, variables SMARTGRID_CMD_*).
+Silver tourne sans contrôle (`--sans-controle`) : les contrôles Great Expectations sont la tâche
+suivante, et leur code 2 arrête le DAG avant la Gold sans nouvelle tentative.
 """
 
 from __future__ import annotations
@@ -27,10 +27,10 @@ with DAG(
     doc_md=__doc__,
 ) as dag:
     (
-        tache("ingestion_verifier")
-        >> tache("bronze")
-        >> tache("qualite_silver")
+        tache("bronze")
+        >> tache("ingestion_verifier")
         >> tache("silver")
+        >> tache("qualite_silver")
         >> tache("gold")
         >> tache("scoring")
         >> tache("collecte_metriques")

@@ -233,7 +233,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for m in metriques:
         LOG.info("%s %s = %s", m.nom, dict(m.labels), m.valeur)
-    configure = bool(os.environ.get("SMARTGRID_PUSHGATEWAY_URL"))
+    configure = bool(
+        os.environ.get("SMARTGRID_PUSHGATEWAY_URL") or os.environ.get("PUSHGATEWAY_URL")
+    )
     if not pousser(metriques, job="smartgrid_collecteur") and configure:
         return 1
     return 0

@@ -34,14 +34,20 @@ def test_echec_controle_n_est_pas_un_echec_technique():
     assert not issubclass(EchecControle, EchecTechnique)
 
 
-def test_lancer_job_simule_un_job_de_a(monkeypatch, caplog):
-    monkeypatch.delenv("SMARTGRID_MODE", raising=False)
+def test_lancer_job_de_a_sans_commande_echoue(monkeypatch):
     monkeypatch.delenv("SMARTGRID_CMD_SILVER", raising=False)
-    with caplog.at_level(logging.WARNING, logger="smartgrid.taches"):
+    with pytest.raises(RuntimeError, match="SMARTGRID_CMD_SILVER"):
         taches.lancer_job(
             "silver", data_interval_end=datetime(2026, 12, 11, 5, tzinfo=UTC)
         )
-    assert "SIMULÉ" in caplog.text
+
+
+def test_fenetre_par_defaut_de_49_heures(monkeypatch):
+    vus = []
+    monkeypatch.setattr(taches, "executer", lambda argv, cwd=None: vus.append(argv))
+    taches.lancer_job("gold", data_interval_end=datetime(2026, 12, 11, 5, tzinfo=UTC))
+    argv = vus[0]
+    assert argv[argv.index("--date-debut") + 1] == "2026-12-09 04:00:00"
 
 
 def test_lancer_job_passe_la_fenetre_du_run(monkeypatch):
