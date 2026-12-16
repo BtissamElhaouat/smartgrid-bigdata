@@ -22,7 +22,11 @@ def dagbag():
 
 def test_aucune_erreur_d_import(dagbag):
     assert dagbag.import_errors == {}
-    assert set(dagbag.dag_ids) == {"smartgrid_bout_en_bout", "smartgrid_entrainement"}
+    assert set(dagbag.dag_ids) == {
+        "smartgrid_bout_en_bout",
+        "smartgrid_entrainement",
+        "rejeu_kappa",
+    }
 
 
 def _chaine(dag):
