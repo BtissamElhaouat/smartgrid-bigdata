@@ -2,6 +2,17 @@
 
 Prévision de charge à 24 h et détection de surcharge des postes de distribution. Architecture Kappa et médaillon, exécutée en local (plan B, `docs/decisions.md` D-003).
 
+## Tout essayer d'un coup
+
+Depuis un clone vierge, un seul script lance le parcours complet sur une pile neuve (Docker Desktop, Python 3.11, Git Bash sous Windows) : générateur, Kafka et Debezium, Bronze, Silver et contrôles de qualité, Gold et cube, prévision, rejeu Kappa et effacement d'un client.
+
+```powershell
+bash scripts/e2e.sh          # environ 25 minutes ; la pile neuve est supprimée à la fin
+bash scripts/e2e.sh --demo   # même parcours, commenté, avec une pause entre les étapes (pour la soutenance)
+```
+
+Arrêter d'abord la pile de développement (`docker compose down`) : les ports sont les mêmes. Options : `--garder` (garde la pile et ses données), `--jours N` (jours de relevés publiés ; la prévision en exige 12).
+
 ## Démarrer (PowerShell, depuis la racine)
 
 Prérequis : Docker Desktop, Python 3.11.
