@@ -8,7 +8,7 @@
 | Appui | Relecture croisée |
 | Branche(s) | `feat/b-phase8-dashboard, feat/a-phase8-grafana` |
 | Créneau prévu | S5 (16 déc.) (voir [planning.md](../planning.md)) |
-| Statut | À faire |
+| Statut | Grafana fait (A) ; données Power BI publiées et guide écrit (B, 17/12) ; reste à poser les visuels dans Power BI Desktop |
 
 ## 1. Objectif
 Dashboard métier Power BI (charge par poste, carte des surcharges, prévision et réel) et dashboards Grafana de supervision.
@@ -16,25 +16,33 @@ Dashboard métier Power BI (charge par poste, carte des surcharges, prévision e
 ## 2. Entrées et contrats consommés
 | Contrat | Statut au démarrage | Remarque (mocks ?) |
 |---|---|---|
-| P-01 Gold | à vérifier au démarrage |  |
-| P-02 ml_results | à vérifier au démarrage |  |
+| P-01 Gold | Proposé, construit sur la vraie Silver (16/12) | données réelles, pas de mock |
+| P-02 ml_results | Proposé, écrit par le scoring réel (16/12) | données réelles |
 | C-06 Métriques | à vérifier au démarrage |  |
 
 ## 3. Livrables
-- [ ] Rapport Power BI (`.pbix` ou rapport Fabric) et captures dans `docs/`
+- [x] Données publiées pour Power BI (B) : `python -m analytics.publier` copie la Gold et `ml_results` dans le schéma Postgres `gold` et crée 6 vues dans `publication` (aucune donnée client, seuil k = 3)
+- [x] Guide du rapport (B) : connexion, modèle, mesures DAX, 4 pages : [analytics/powerbi/README.md](../../analytics/powerbi/README.md)
+- [ ] Rapport Power BI (`.pbix`) et captures dans `docs/captures/` (B, à poser dans Power BI Desktop)
 - [x] Dashboard Grafana « Supervision de la chaîne de données » (A), alertes Prometheus (A) : voir la section Grafana ci-dessous
 - [ ] Rapport Power BI : à faire par B
 
 ## 4. Comment lancer
 Depuis un clone vierge :
 ```bash
-# Power BI : ouvrir le rapport dans le workspace Fabric (Direct Lake sur gold_* et ml_results)
+docker compose --profile base --profile lac up -d
+# Gold et ml_results construits (phases 5 et 6), puis :
+docker compose exec spark python -m analytics.publier
 ```
+Puis Power BI Desktop → PostgreSQL, serveur `localhost`, vues `publication.*` : voir [analytics/powerbi/README.md](../../analytics/powerbi/README.md).
 
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
-| Cohérence des chiffres | `comparaison avec une requête du cube` | mêmes totaux |  |
+| Cohérence des chiffres | `python -m analytics.publier` (contrôle intégré) | énergie publiée = énergie Gold | **OK** : 574 184,614 kWh des deux côtés, code 0 (17/12) |
+| Rejouable | publier deux fois | même résultat, vues toujours valides (TRUNCATE au lieu de DROP) | OK (17/12) |
+| Seuil k | `SELECT type_client, count(*), sum(est_masque::int) FROM publication.conso_type_client GROUP BY 1` | segments de moins de 3 compteurs masqués | OK : 0 résidentiel, 4 872 commerciaux et 6 960 industriels masqués sur 36 192 (17/12) |
+| Pas de donnée client | `pytest analytics/tests/test_publier.py` | aucune vue ni table au niveau client | 4 réussis (17/12) |
 
 ### Grafana et alertes (A)
 
@@ -53,7 +61,7 @@ n/a Voir [decisions.md](../decisions.md).
 
 ## 7. Ce que chacun doit savoir expliquer à l'oral
 **Le responsable :**
-- B : choix des visuels et des mesures DAX ; lecture de la carte des surcharges
+- B : choix des visuels et des mesures DAX ; lecture de la carte des surcharges ; pourquoi Power BI ne lit que `publication` et pourquoi un tiers des segments commerciaux et industriels est masqué (seuil k)
 - A : panneaux Grafana et alertes
 
 **L'autre membre (niveau « comprendre et résumer ») :**
