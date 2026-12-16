@@ -39,8 +39,8 @@ Options : `--jours N` (jours publiés, 14 par défaut ; la prévision en exige 1
 |---|---|---|---|
 | E2E sur pile et volumes neufs | `bash scripts/e2e.sh --garder` | toutes les étapes `[OK]` | OK (15/12) : 535 990 relevés, 537 596 lignes Silver et 4 285 en quarantaine (0,79 %), 1 440 prévisions (20 postes, 24 h), rejeu identique, client effacé absent |
 | Durée | idem | environ 25 min | 22 min au premier essai ; le second a duré 87 min parce que le PC s'est mis en veille 65 min pendant l'effacement |
-| E2E depuis un clone vierge | `scripts/e2e.sh` | succès | **pas encore fait** : essais lancés depuis mon dossier (images, `.venv` déjà présents) |
-| Mode `--demo` | `bash scripts/e2e.sh --demo` | pauses et commentaires | **pas encore essayé** |
+| E2E depuis un clone vierge | `scripts/e2e.sh` | succès | OK (16/12) en 22 min 18 s : clone neuf depuis GitHub (PR #19 et #20 et `main` réunis en local), `.venv` et `.env` créés par le script, mêmes nombres de lignes que le 15/12. Images Docker déjà présentes sur le PC : leur construction n'est pas couverte |
+| Mode `--demo` | `bash scripts/e2e.sh --demo` | pauses et commentaires | Commentaires affichés et parcours réussi (16/12), entrées envoyées automatiquement : **les pauses au clavier restent à essayer** |
 
 ## 6. Décisions et contrats produits
 Voir [decisions.md](../decisions.md). Trouvé en assemblant les deux moitiés :
@@ -67,3 +67,4 @@ Voir [decisions.md](../decisions.md). Trouvé en assemblant les deux moitiés :
 | Date | Événement, problème ou décision |
 |---|---|
 | 2026-12-15 | Premier essai de bout en bout : prévision en échec (10 jours, il en faut 12) et lien compteur-client non mémorisé (script d'effacement pas encore à jour). Second essai après correctifs : tout réussi. |
+| 2026-12-16 | Parcours depuis un clone vierge : tout réussi. Le script a créé le `.venv` avec le Python par défaut du PC (3.14, et non 3.11), sans échec. À voir par B : le modèle est promu sur la seule MAE (10,444 contre 11,545 pour la référence naïve) alors que son rappel des surcharges (0,304 contre 0,348) et sa précision (0,200 contre 0,250) sont sous la référence. |
