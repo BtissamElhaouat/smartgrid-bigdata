@@ -94,3 +94,12 @@ def test_spark_a_le_pilote_jdbc_et_les_acces_postgres():
     assert "postgresql-42." in dockerfile
     env = SERVICES["spark"]["environment"]
     assert {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} <= set(env)
+
+
+def test_les_modules_appeles_par_le_parcours_de_bout_en_bout_existent():
+    """`scripts/e2e.sh` ne doit appeler que des modules Python présents dans le dépôt."""
+    script = (ROOT / "scripts" / "e2e.sh").read_text(encoding="utf-8")
+    modules = set(re.findall(r"(?:-m|\$SPARK) ((?:[a-z0-9_]+\.)+[a-z0-9_]+)", script))
+    assert "scripts.kappa_replay" in modules and "analytics.build" not in modules
+    for module in modules:
+        assert (ROOT / (module.replace(".", "/") + ".py")).exists(), module
