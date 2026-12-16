@@ -17,7 +17,8 @@ from pyspark.sql import SparkSession
 
 from lakehouse import metriques
 
-from . import tables
+from . import effacement, tables
+from .ingerer import TRANSFORMATIONS
 
 
 def comparer(
@@ -33,8 +34,11 @@ def comparer(
             .option("startingOffsets", "earliest")
             .option("endingOffsets", "latest")
             .load()
-            .count()
         )
+        # Les messages des clients effacés ne doivent pas être en Bronze : on ne les attend pas.
+        messages = effacement.filtrer(
+            spark, TRANSFORMATIONS[table](messages), table
+        ).count()
         chemin = tables.chemin(table, base)
         try:
             bronze = spark.read.format("delta").load(chemin)

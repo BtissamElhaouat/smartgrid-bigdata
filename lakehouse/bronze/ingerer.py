@@ -23,7 +23,7 @@ from pyspark.sql import functions as F
 
 from lakehouse import metriques
 
-from . import tables
+from . import effacement, tables
 from .transformations import vers_cdc, vers_releve
 
 TRANSFORMATIONS = {tables.TABLE_RELEVE: vers_releve} | {
@@ -38,6 +38,8 @@ def _fusionner(spark: SparkSession, lignes: DataFrame, chemin: str) -> int:
     nombre, plus_petit, plus_grand = lignes.agg(
         F.count(F.lit(1)), F.min("_kafka_offset"), F.max("_kafka_offset")
     ).first()
+    if not nombre:  # tout le lot concernait des clients effacés
+        return 0
     if not DeltaTable.isDeltaTable(spark, chemin):
         lignes.write.format("delta").save(chemin)
         return nombre
@@ -69,6 +71,7 @@ def ecrire_lot(
             if table is None:
                 continue
             lignes = TRANSFORMATIONS[table](messages.filter(messages.topic == topic))
+            lignes = effacement.filtrer(spark, lignes, table)
             ecrites[table] = _fusionner(spark, lignes, tables.chemin(table, base))
     finally:
         messages.unpersist()

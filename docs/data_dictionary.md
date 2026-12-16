@@ -84,6 +84,8 @@ La vérité (`compteur_id`, `mesure_ts`, `type_anomalie`) est écrite dans `data
 
 Copie fidèle de Kafka : une ligne par message, jamais corrigée ni dédoublonnée. Le message d'origine reste dans `valeur_brute` ; les colonnes typées sont une lecture de confort (nulles si le message est illisible : Silver le met en quarantaine). Une ligne est identifiée par (`_kafka_partition`, `_kafka_offset`) et n'est insérée qu'une fois, même si l'on rejoue Kafka.
 
+Exception (droit à l'effacement, contrat C-04) : les messages des clients inscrits dans `silver_effacement_client` ne sont pas écrits en Bronze (`client`, `contrat` et leurs relevés). Ils restent dans Kafka.
+
 Métadonnées d'ingestion, communes à toutes les tables :
 
 | Colonne | Type | Description |
