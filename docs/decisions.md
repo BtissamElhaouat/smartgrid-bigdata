@@ -22,8 +22,8 @@ Une modification d'un contrat figé passe par une PR relue par l'autre membre.
 | C-02 | Événements compteurs | A → B | fin phase 2 (12 déc.) | **Figé** (15/12, proposé A, validé B) |
 | C-03 | Tables Postgres (CDC) | A → B | fin phase 2 (12 déc.) | **Figé** (15/12, proposé A, validé B) |
 | C-04 | Tables Silver | A → B | fin phase 4 (13 déc.) | **Proposé** par A (15/12), précisions de B (15/12) |
-| C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | À figer |
-| C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Proposé** (brouillon ci-dessous) |
+| C-05 | Jobs appelables par Airflow | A → B | fin phase 7 (15 déc.) | **Figé** (16/12, run réel) |
+| C-06 | Métriques de supervision | B → A | fin phase 7 (15 déc.) | **Figé** (16/12, implémenté, utilisé par A) |
 | P-01 | Schéma Gold et cube | B (info A) | fin phase 5 (13 déc.) | **Proposé**, implémenté sur mocks |
 | P-02 | Table `ml_results` | B (info A) | fin phase 6 (15 déc.) | **Proposé** (révisé le 10/12, ci-dessous) |
 
@@ -315,7 +315,7 @@ Tables Delta dans `s3a://lake/silver/<table>`, produites par `python -m lakehous
 |---|---|
 | Fournisseur → consommateur | A → B |
 | Échéance | fin phase 7 (15 déc.) |
-| Statut | **À figer** |
+| Statut | **Figé** (16/12) |
 | Emplacement de référence | scripts dans `ingestion/`, `quality/`, `lakehouse/` ; notebooks Fabric |
 
 ### Contenu attendu (à remplir par A), pour chaque job
@@ -347,22 +347,25 @@ Mécanisme, déjà testé par B avec Airflow 3.4 et un conteneur Spark séparé 
 ### Historique
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
+| 2026-12-15 | Commandes des jobs de A (PR #13) | A | B |
+| 2026-12-16 | Figé après le run réel `smartgrid_bout_en_bout` (7/7 en succès, voir phase 7) | B | à valider A (relecture de la PR) |
 
 ---
 
-## C-06 : Métriques de supervision (B → A). PROPOSITION à valider avec A
+## C-06 : Métriques de supervision (B → A)
 
 | Champ | Valeur |
 |---|---|
 | Fournisseur → consommateur | B → A (dashboards Grafana, alertes) |
 | Échéance | fin phase 7 (15 déc.) |
-| Statut | **Proposé** |
-| Emplacement de référence | `orchestration/plugins/supervision/` (à créer en phase 7) |
+| Statut | **Figé** (16/12) |
+| Emplacement de référence | `orchestration/plugins/smartgrid/metriques.py` et `collecteur.py` |
 
 ### Mécanisme proposé
 1. **État des jobs Airflow** : Airflow émet ses métriques natives en StatsD → `statsd-exporter` → Prometheus. C'est la configuration standard, sans code.
 2. **Métriques métier** (fraîcheur, modèle) : une tâche `publier_metriques` en fin de DAG les pousse vers le **Prometheus Pushgateway**. C'est la méthode recommandée pour les jobs batch.
-3. **Historique** : les mêmes valeurs sont ajoutées à une table Delta `gold_ops_supervision` pour Power BI et le rapport.
+3. **Historique** : ~~table Delta `gold_ops_supervision`~~ abandonnée (16/12) : Prometheus garde l'historique.
+4. **Variable** : `PUSHGATEWAY_URL` (ou `SMARTGRID_PUSHGATEWAY_URL`). Déclarée pour `spark` ; **à ajouter par A au service `airflow`** pour les métriques `smartgrid_job_*` des rappels de tâches.
 
 ➡️ **À demander à A (C-01)** : ajouter `pushgateway` et `statsd-exporter` au Compose (environ 30 Mo de RAM chacun) et les déclarer comme cibles de Prometheus.
 
@@ -396,6 +399,7 @@ Labels à faible cardinalité uniquement : **pas de `poste_id` ni de `client_id`
 | Date | Changement | Auteur | Validé par |
 |---|---|---|---|
 | 2026-12-10 | Brouillon initial | B | n/a |
+| 2026-12-16 | Implémenté et figé ; métriques vues dans le Pushgateway pendant le run réel ; `gold_ops_supervision` abandonnée | B | à valider A (relecture de la PR) |
 
 ---
 
