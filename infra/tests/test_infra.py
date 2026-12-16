@@ -96,6 +96,12 @@ def test_spark_a_le_pilote_jdbc_et_les_acces_postgres():
     assert {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} <= set(env)
 
 
+def test_spark_demarre_sans_reseau():
+    """delta-spark fait résoudre son paquet par Ivy : le cache est rempli dans l'image."""
+    dockerfile = (ROOT / "infra" / "spark" / "Dockerfile").read_text(encoding="utf-8")
+    assert "configure_spark_with_delta_pip" in dockerfile
+
+
 def test_les_modules_appeles_par_le_parcours_de_bout_en_bout_existent():
     """`scripts/e2e.sh` ne doit appeler que des modules Python présents dans le dépôt."""
     script = (ROOT / "scripts" / "e2e.sh").read_text(encoding="utf-8")

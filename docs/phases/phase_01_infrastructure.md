@@ -71,3 +71,4 @@ C-01 (proposé, à valider par B), D-003 (plan B). Voir [decisions.md](../decisi
 | 2026-12-14 | Images officielles MinIO plus publiées : image Chainguard figée par empreinte. |
 | 2026-12-14 | MLflow tué faute de mémoire avec 4 processus : 1 processus, limite 1,5 Go. |
 | 2026-12-14 | Docker Desktop dispose d'environ 10 Go sur ce PC : lancer seulement les profils utiles. |
+| 2026-12-16 | Prévision et effacement en échec (`JAVA_GATEWAY_EXITED`) quand Maven est injoignable : delta-spark résout son paquet par Ivy au démarrage. Cache Ivy rempli à la construction de l'image Spark (reconstruire : `docker compose --profile lac build spark`). |
