@@ -184,6 +184,8 @@ services:
       AIRFLOW__METRICS__STATSD_ON: "true"
       AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
       AIRFLOW__METRICS__STATSD_PORT: "9125"
+      # C-06 : les rappels des tâches de B publient smartgrid_job_* (profil orchestration).
+      PUSHGATEWAY_URL: http://pushgateway:9091
       AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?}
       # C-05 : les jobs Spark se lancent par `docker exec` dans le conteneur spark (profil lac).
       # Airflow ajoute --date-debut et --date-fin aux commandes SMARTGRID_CMD_*.
