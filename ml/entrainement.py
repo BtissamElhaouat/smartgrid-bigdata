@@ -23,6 +23,33 @@ COL_PRED = "taux_prevu_pct"
 COL_NAIF = "naif_pct"  # référence naïve : même heure la veille
 
 
+def decision_promotion(
+    m_test: dict[str, float], m_naif: dict[str, float]
+) -> tuple[bool, str]:
+    """Le modèle est promu s'il bat la référence naïve sur la MAE **et** s'il ne détecte pas
+    moins de surcharges qu'elle (rappel). Le sujet est de détecter les surcharges : une MAE
+    meilleure ne suffit pas. Sans surcharge dans le jeu de test, le rappel n'est pas
+    calculable et seule la MAE compte.
+    """
+    if not m_test["mae_kw"] < m_naif["mae_kw"]:
+        return False, (
+            f"MAE {m_test['mae_kw']:.2f} kW, pas meilleure que la référence naïve "
+            f"({m_naif['mae_kw']:.2f})"
+        )
+    rappel, rappel_naif = m_test["rappel_surcharge"], m_naif["rappel_surcharge"]
+    if math.isnan(rappel) or math.isnan(rappel_naif):
+        return True, "MAE meilleure ; aucune surcharge en test, rappel non comparé"
+    if rappel < rappel_naif:
+        return False, (
+            f"détecte moins de surcharges que la référence naïve "
+            f"(rappel {rappel:.2f} contre {rappel_naif:.2f})"
+        )
+    return True, (
+        f"MAE {m_test['mae_kw']:.2f} kW contre {m_naif['mae_kw']:.2f}, "
+        f"rappel {rappel:.2f} contre {rappel_naif:.2f}"
+    )
+
+
 @dataclass
 class ResultatEntrainement:
     modele: PipelineModel
@@ -127,7 +154,7 @@ def entrainer(
     m_val = evaluer(pred_val, COL_PRED, seuil, params.seuil_surcharge_pct)
     m_test = evaluer(pred_test, COL_PRED, seuil, params.seuil_surcharge_pct)
     m_naif = evaluer(pred_test, COL_NAIF, seuil_naif, params.seuil_surcharge_pct)
-    meilleur = m_test["mae_kw"] < m_naif["mae_kw"]
+    meilleur, motif = decision_promotion(m_test, m_naif)
     importances = dict(
         sorted(
             zip(
@@ -165,7 +192,12 @@ def entrainer(
 
     with mlflow.start_run(run_name="gbt_taux_charge_24h") as run:
         mlflow.set_tags(
-            {"phase": "6", "algorithme": "GBTRegressor", **params.etiquettes}
+            {
+                "phase": "6",
+                "algorithme": "GBTRegressor",
+                "decision_promotion": motif,
+                **params.etiquettes,
+            }
         )
         mlflow.log_params(
             {
@@ -201,5 +233,5 @@ def entrainer(
             )
             resultat.promu = True
         elif not meilleur:
-            LOG.warning("le modèle ne bat pas la référence naïve : il n'est pas promu")
+            LOG.warning("modèle non promu : %s", motif)
     return resultat
