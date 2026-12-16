@@ -1,14 +1,12 @@
 # Phase 12 : Rapport, soutenance et fiches de contribution
 
-> Prérempli à partir de [phase_template.md](../phase_template.md) pendant la phase 0. Le responsable de la phase le complète et le tient à jour.
-
 | Champ | Valeur |
 |---|---|
 | Responsable | Tous |
 | Appui | Relecture croisée |
 | Branche(s) | `feat/a-phase12-rapport, feat/b-phase12-rapport` |
 | Créneau prévu | S7 (18 déc.) (voir [planning.md](../planning.md)) |
-| Statut | À faire |
+| Statut | En cours : parties de B rédigées (16/12) ; reste l'assemblage avec A, les captures Power BI et la répétition |
 
 ## 1. Objectif
 Rédiger le rapport, les diapositives (10 à 15) et les fiches de contribution individuelles (tirées de git log).
@@ -19,9 +17,12 @@ Rédiger le rapport, les diapositives (10 à 15) et les fiches de contribution i
 | n/a | à vérifier au démarrage |  |
 
 ## 3. Livrables
-- [ ] Rapport : problématique et architecture (pilote A, relecture B) ; ingestion, lakehouse, qualité (A) ; **analytics, cube, ML, MLOps (B)** ; **orchestration, restitution, gouvernance, RGPD (B, monitoring : A)**
-- [ ] Diapositives : chacun les siennes, relues par l'autre
-- [ ] Fiche de contribution individuelle : `git log --author=...`
+- [ ] Rapport : problématique et architecture (pilote A, relecture B) ; ingestion, lakehouse, qualité (A) ; **analytics, cube, ML, MLOps (B) : rédigé** ; **orchestration, restitution, gouvernance, RGPD (B, monitoring : A) : rédigé**, captures Power BI à ajouter
+- [ ] Diapositives : chacun les siennes, relues par l'autre. A : terminées ; B : 8 diapositives terminées (16/12), à relire par A
+- [x] Fiche de contribution de B : 37 commits, 13 PR (16/12)
+- [ ] Fiche de contribution de A
+
+Le rapport, les diapositives et les fiches sont hors du dépôt (dossier `rapport/`, non versionné) : ce sont des livrables de rendu, pas du code. Chiffres repris des documents de phase, tous mesurés sur les vraies données.
 
 ## 4. Comment lancer
 Depuis un clone vierge :
@@ -34,6 +35,7 @@ git log --author="<nom>" --stat
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
 | Répétition chronométrée | `répétition à deux` | ≤ durée imposée |  |
+| Chiffres du rapport de B | comparés aux documents des phases 5 à 9 | identiques | OK (16/12) |
 
 ## 6. Décisions et contrats produits
 n/a Voir [decisions.md](../decisions.md).
@@ -56,3 +58,4 @@ n/a Voir [decisions.md](../decisions.md).
 ## 9. Journal
 | Date | Événement, problème ou décision |
 |---|---|
+| 16/12 | B : parties du rapport, 8 diapositives et fiche de contribution rédigées ; démo d'effacement devant le jury avec **CLI-000002** (CLI-000001 est déjà effacé) |
