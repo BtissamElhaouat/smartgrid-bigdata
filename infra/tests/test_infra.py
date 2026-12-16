@@ -77,6 +77,7 @@ def test_airflow_lance_spark_par_docker_exec():
     dockerfile = (ROOT / "infra" / "airflow" / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY --from=docker:" in dockerfile
     env = airflow["environment"]
+    assert env["PUSHGATEWAY_URL"] == "http://pushgateway:9091"  # métriques des tâches (C-06)
     assert env["SMARTGRID_EXEC_PREFIX"] == "docker exec -w /work smartgrid-spark-1"
     for job, module in {
         "INGESTION_VERIFIER": "lakehouse.bronze.verifier",
