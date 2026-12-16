@@ -18,7 +18,9 @@ from .jobs import JOBS
 from .metriques import rappel_echec, rappel_succes
 from .taches import FENETRE_DEFAUT_H, lancer_job
 
-DEBUT = datetime(2026, 12, 1)  # sans incidence : catchup=False
+# Avant les données du générateur (05/10/2026), pour pouvoir lancer un run sur l'historique
+# (`airflow dags test ... 2026-11-30`). Sans effet sur la planification : catchup=False.
+DEBUT = datetime(2026, 10, 1)
 
 ARGUMENTS_PAR_DEFAUT = {
     "owner": "B (Btissam)",
