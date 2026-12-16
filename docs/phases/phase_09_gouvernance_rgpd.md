@@ -6,7 +6,7 @@
 | Appui | A (Hamza) : anonymisation dans Postgres, comptes, DELETE et VACUUM Delta |
 | Branche(s) | `feat/b-phase9-gouvernance` |
 | Créneau prévu | S5 (16 déc.), commencé le 15 déc. (voir [planning.md](../planning.md)) |
-| Statut | **Livrables écrits et testés ; démo d'effacement réussie sur les vraies tables (16/12)**. Reste : recalcul de Silver propre après la PR #20 de A, validation en réunion |
+| Statut | **Livrables écrits et testés ; démo d'effacement réussie sur les vraies tables (16/12)**. Reste : validation en réunion |
 
 ## 1. Objectif
 Catalogue de métadonnées (version simplifiée), matrice des rôles et des accès, registre RGPD des traitements, démo d'effacement d'un client (profils de consommation).
@@ -46,7 +46,7 @@ Exécution réelle de l'effacement (dans le conteneur Spark du Compose) : voir [
 | Suite complète | `pytest governance/tests` | tous verts | **29 passed** (15/12, Windows + Docker ; 26 avant l'alignement sur la PR #14 de A) |
 | Depuis un clone vierge | `git clone`, venv neuf, `pip install -r governance/requirements.txt`, puis les commandes de la section 4 | catalogue conforme, plan affiché, tests verts | OK : 0 violation, 8 DELETE au plan, **26 passed** (15/12). Premier essai en échec : le schéma de A importe pandas, d'où l'inclusion de `ingestion/requirements.txt` |
 | Effacement réel | pile de A, 4 semaines de données ; `etat_client`, anonymisation Postgres, ingestion Bronze, `effacement --executer --vacuum-heures 0`, puis `etat_client` | aucune ligne du client, y compris par time travel | **OK, code 0** (16/12), `CLI-000001` (compteur `CPT-000001`). Avant : 1 événement CDC client et 1 contrat (PII en clair), 2 779 relevés Bronze, 2 784 relevés Silver, 29 en quarantaine, 168 lignes de profil Gold. Après : **0 partout**, et 0 par time travel sur les 8 tables (les `FileNotFound` de Spark sont la preuve que les anciens fichiers sont purgés) ; le client et son compteur sont dans les deux listes |
-| Le client ne revient pas | `lakehouse.silver.construire` sur une journée après l'effacement | 0 ligne du client | **0 ligne du client** (16/12). Mais code **2** : `silver_compteur` réécrit `CPT-000001` avec un `client_pseudo_id` nul (contrat purgé de Bronze), refusé par Great Expectations. Défaut corrigé par la PR #20 de A, à revérifier après sa fusion |
+| Le client ne revient pas | `lakehouse.silver.construire` sur une journée après l'effacement | 0 ligne du client | **0 ligne du client** (16/12). Mais code **2** : `silver_compteur` réécrit `CPT-000001` avec un `client_pseudo_id` nul (contrat purgé de Bronze), refusé par Great Expectations. Défaut corrigé par la PR #20 de A : **après sa fusion, Silver repasse au vert (code 0, 7 contrôles OK) et le client reste à 0 partout** (17/12) |
 
 ## 6. Décisions et contrats produits
 - **D-008** : catalogue versionné en YAML et vérifié par des règles (plutôt que DataHub ou OpenMetadata, trop gourmands en RAM).
