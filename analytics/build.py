@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 
 from pyspark.sql import DataFrame, SparkSession
@@ -50,6 +51,12 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     )
     p.add_argument("--date-fin", help="fin de fenêtre exclue, UTC, alignée sur l'heure")
     p.add_argument("--sortie", choices=("console", "delta"), default="console")
+    p.add_argument(
+        "--chemin-silver",
+        default=os.environ.get("SMARTGRID_CHEMIN_SILVER"),
+        help="dossier des tables silver_* en Delta, par exemple s3a://lake/silver "
+        "(défaut : SMARTGRID_CHEMIN_SILVER ; sinon : tables du catalogue)",
+    )
     p.add_argument(
         "--chemin-delta",
         help="dossier racine des tables Delta (sinon : tables du catalogue)",
@@ -109,6 +116,18 @@ def _relire(spark: SparkSession, nom: str, chemin: str | None) -> None:
     df.createOrReplaceTempView(nom)
 
 
+# Tables Silver lues par la Gold (C-04).
+TABLES_SILVER = ("silver_releve", "silver_compteur", "silver_client", "silver_poste")
+
+
+def enregistrer_silver(spark: SparkSession, chemin: str) -> None:
+    """Expose les tables Delta `{chemin}/silver_*` sous leur nom, en vues temporaires."""
+    racine = chemin.rstrip("/")
+    for nom in TABLES_SILVER:
+        spark.read.format("delta").load(f"{racine}/{nom}").createOrReplaceTempView(nom)
+    LOG.info("source : Silver de A lue dans %s", racine)
+
+
 def _verifier_tzdata(spark: SparkSession, fuseau: str) -> None:
     """Avertit si la JVM ignore le passage du Maroc à UTC+0 (20/09/2026, tzdata 2026c)."""
     if fuseau != "Africa/Casablanca":
@@ -143,7 +162,10 @@ def executer(argv: list[str] | None = None) -> int:
     )
     debut, fin = args.date_debut or DATE_MIN, args.date_fin or DATE_MAX
 
-    spark = obtenir_spark("gold", delta=args.sortie == "delta")
+    delta = args.sortie == "delta" or bool(
+        args.chemin_silver and args.source == "silver"
+    )
+    spark = obtenir_spark("gold", delta=delta)
     _verifier_tzdata(spark, params.fuseau)
     if args.source == "mock":
         from analytics.mocks.generer import ConfigMock, enregistrer_vues
@@ -157,6 +179,8 @@ def executer(argv: list[str] | None = None) -> int:
             ),
         )
         LOG.info("source : mocks conformes aux brouillons C-02, C-03, C-04")
+    elif args.chemin_silver:
+        enregistrer_silver(spark, args.chemin_silver)
 
     gold = construire_gold(spark, params, args.date_debut, args.date_fin)
     ok = _afficher_controles(controler(spark, debut, fin, params.pas_min / 60))
