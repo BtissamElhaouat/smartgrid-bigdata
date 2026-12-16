@@ -8,7 +8,7 @@
 | Appui | Relecture croisée |
 | Branche(s) | `feat/b-phase8-dashboard, feat/a-phase8-grafana` |
 | Créneau prévu | S5 (16 déc.) (voir [planning.md](../planning.md)) |
-| Statut | Grafana fait (A) ; données Power BI publiées et guide écrit (B, 17/12) ; reste à poser les visuels dans Power BI Desktop |
+| Statut | Grafana fait (A) ; données Power BI publiées et guide écrit (B, 16/12) ; reste à poser les visuels dans Power BI Desktop |
 
 ## 1. Objectif
 Dashboard métier Power BI (charge par poste, carte des surcharges, prévision et réel) et dashboards Grafana de supervision.
@@ -39,10 +39,10 @@ Puis Power BI Desktop → PostgreSQL, serveur `localhost`, vues `publication.*` 
 ## 5. Tests
 | Test | Commande | Résultat attendu | Résultat obtenu (date) |
 |---|---|---|---|
-| Cohérence des chiffres | `python -m analytics.publier` (contrôle intégré) | énergie publiée = énergie Gold | **OK** : 574 184,614 kWh des deux côtés, code 0 (17/12) |
-| Rejouable | publier deux fois | même résultat, vues toujours valides (TRUNCATE au lieu de DROP) | OK (17/12) |
-| Seuil k | `SELECT type_client, count(*), sum(est_masque::int) FROM publication.conso_type_client GROUP BY 1` | segments de moins de 3 compteurs masqués | OK : 0 résidentiel, 4 872 commerciaux et 6 960 industriels masqués sur 36 192 (17/12) |
-| Pas de donnée client | `pytest analytics/tests/test_publier.py` | aucune vue ni table au niveau client | 4 réussis (17/12) |
+| Cohérence des chiffres | `python -m analytics.publier` (contrôle intégré) | énergie publiée = énergie Gold | **OK** : 574 184,614 kWh des deux côtés, code 0 (16/12) |
+| Rejouable | publier deux fois | même résultat, vues toujours valides (TRUNCATE au lieu de DROP) | OK (16/12) |
+| Seuil k | `SELECT type_client, count(*), sum(est_masque::int) FROM publication.conso_type_client GROUP BY 1` | segments de moins de 3 compteurs masqués | OK : 0 résidentiel, 4 872 commerciaux et 6 960 industriels masqués sur 36 192 (16/12) |
+| Pas de donnée client | `pytest analytics/tests/test_publier.py` | aucune vue ni table au niveau client | 4 réussis (16/12) |
 
 ### Grafana et alertes (A)
 
