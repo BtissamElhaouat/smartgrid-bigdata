@@ -46,4 +46,9 @@ Par défaut, Delta garde les fichiers supprimés 7 jours (`RETAIN 168 HOURS`), p
 
 ## État
 - Plan, règles du catalogue et pseudonymisation : testés (`pytest governance/tests`).
-- **Exécution réelle à faire avec A** sur ses tables Bronze et Silver, dès que la phase 4 (Silver) existe. Elle suppose que Silver calcule `client_pseudo_id` avec la même formule : HMAC-SHA256 hexadécimal du `client_id`, avec `PSEUDONYME_SEL` (proposition pour C-04).
+- **Exécution réelle réussie le 16/12** sur les tables de A (voir le document de la phase 9) : 0 ligne du client dans les 8 tables, y compris par time travel.
+- Pour montrer l'effet, compter les lignes du client avant et après :
+  ```bash
+  docker compose exec spark python -m governance.rgpd.etat_client --client-id CLI-000123
+  ```
+- Après l'effacement, Silver a besoin de la PR #20 de A : sans elle, `silver_compteur` garde le compteur sans client et son contrôle qualité échoue (code 2).
