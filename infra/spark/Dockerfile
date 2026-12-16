@@ -26,6 +26,10 @@ ADD ${MAVEN}/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar ${
 # Pilote JDBC Postgres (export de la Gold, C-01). Place apres les couches lourdes pour garder le cache.
 ADD ${MAVEN}/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar ${JARS}/
 
+# delta-spark (configure_spark_with_delta_pip) fait résoudre son paquet par Ivy au démarrage de la
+# JVM, même si le JAR est déjà là : sans réseau, Spark ne démarrait pas. On remplit le cache ici.
+RUN python -c "from delta import configure_spark_with_delta_pip as c; from pyspark.sql import SparkSession as S; c(S.builder.master('local[1]')).getOrCreate().stop()"
+
 COPY spark-defaults.conf /etc/spark/spark-defaults.conf
 ENV SPARK_CONF_DIR=/etc/spark \
     GIT_PYTHON_REFRESH=quiet \
