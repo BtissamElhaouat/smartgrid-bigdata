@@ -51,4 +51,4 @@ Par défaut, Delta garde les fichiers supprimés 7 jours (`RETAIN 168 HOURS`), p
   ```bash
   docker compose exec spark python -m governance.rgpd.etat_client --client-id CLI-000123
   ```
-- Depuis la PR #20 de A, Bronze écarte aussi les clients effacés lors d'un rejeu, et Silver ne garde pas le compteur sans client : vérifié le 17/12 (Silver au vert, client à 0 partout).
+- Depuis la PR #20 de A, Bronze écarte aussi les clients effacés lors d'un rejeu, et Silver ne garde pas le compteur sans client : vérifié le 16/12 (Silver au vert, client à 0 partout).
