@@ -13,7 +13,7 @@ Elle répond au droit à l'effacement (RGPD, article 17 ; loi 09-08, droit d'opp
 | `gold_profil_conso_client` | Supprimé (par pseudonyme) | Seule table Gold au niveau client |
 | Agrégats Gold par poste, cube, `ml_results`, modèle | **Conservés** | Agrégés sur plusieurs compteurs (seuil k = 3) : ce ne sont plus des données personnelles |
 | Topic Kafka `releve` | Non modifiable | Le client est inscrit dans `silver_effacement_client` et ses compteurs dans `silver_effacement_compteur` : Silver l'écarte à chaque calcul, rejeu compris (PR #14 de A) |
-| Topics CDC Kafka (`smartgrid.public.client`, `smartgrid.public.contrat`) | **Non modifiables : limite connue** | Rétention illimitée : les anciens événements portent les PII en clair. Un rejeu de Bronze avec un point de reprise neuf les réinsère dans `bronze_cdc_client`. Il faut alors relancer ce script. Voir « Limites » |
+| Topics CDC Kafka (`smartgrid.public.client`, `smartgrid.public.contrat`) | **Non modifiables : limite connue** | Rétention illimitée : les anciens événements portent les PII en clair. Depuis la PR #20 de A, un rejeu de Bronze **ne les réinsère plus** pour un client inscrit dans la liste. Ils restent lisibles dans Kafka par qui y a accès : limite connue, voir « Limites » |
 
 ## Étapes
 
@@ -41,9 +41,14 @@ Elle répond au droit à l'effacement (RGPD, article 17 ; loi 09-08, droit d'opp
 Par défaut, Delta garde les fichiers supprimés 7 jours (`RETAIN 168 HOURS`), pour qu'une lecture en cours ne casse pas et qu'on puisse revenir en arrière. Ramener cette durée à 0 rend l'effacement immédiat, mais une requête lancée pendant le VACUUM peut échouer. En production, on garderait 7 jours, ce qui reste compatible avec le délai d'un mois prévu pour répondre à une demande.
 
 ## Limites
-- **Topics CDC à rétention illimitée** : Kafka ne sait pas supprimer un message isolé d'un topic non compacté. Deux pistes, à décider avec A : (1) Bronze écarte, à l'ingestion, les événements CDC des clients inscrits dans la liste (même HMAC) ; (2) une rétention limitée des topics CDC (par exemple 30 jours), un rejeu complet repartant d'un nouvel instantané Debezium. En attendant, après tout rejeu de Bronze, relancer ce script pour chaque client de la liste.
+- **Topics CDC à rétention illimitée** : Kafka ne sait pas supprimer un message isolé d'un topic non compacté. Deux pistes, à décider avec A : (1) Bronze écarte, à l'ingestion, les événements CDC des clients inscrits dans la liste (même HMAC) ; (2) une rétention limitée des topics CDC (par exemple 30 jours), un rejeu complet repartant d'un nouvel instantané Debezium. **Résolu par A (PR #20, piste 1)** : Bronze écarte à l'ingestion, rejeu compris, les événements CDC et les relevés des clients inscrits. Les messages restent en clair dans les topics Kafka : limite à signaler dans le rapport.
 - Un relevé illisible n'est écarté par Silver que si son `compteur_id` est reconnu ; la quarantaine hors de la fenêtre recalculée est purgée par ce script.
 
 ## État
 - Plan, règles du catalogue et pseudonymisation : testés (`pytest governance/tests`).
-- **Exécution réelle à faire avec A** sur ses tables Bronze et Silver, dès que la phase 4 (Silver) existe. Elle suppose que Silver calcule `client_pseudo_id` avec la même formule : HMAC-SHA256 hexadécimal du `client_id`, avec `PSEUDONYME_SEL` (proposition pour C-04).
+- **Exécution réelle réussie le 16/12** sur les tables de A (voir le document de la phase 9) : 0 ligne du client dans les 8 tables, y compris par time travel.
+- Pour montrer l'effet, compter les lignes du client avant et après :
+  ```bash
+  docker compose exec spark python -m governance.rgpd.etat_client --client-id CLI-000123
+  ```
+- Depuis la PR #20 de A, Bronze écarte aussi les clients effacés lors d'un rejeu, et Silver ne garde pas le compteur sans client : vérifié le 17/12 (Silver au vert, client à 0 partout).
