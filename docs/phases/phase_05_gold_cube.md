@@ -6,7 +6,7 @@
 | Appui | A (Hamza) |
 | Branche(s) | `feat/b-phase5-gold-cube` |
 | Créneau prévu | S2–S3 (12–13 déc.), commencée le 10 déc. sur mocks (voir [planning.md](../planning.md)) |
-| Statut | En cours : terminé sur mocks ; reste le branchement sur Silver (C-04) et l'écriture Delta dans le conteneur Spark (plan B, D-003) |
+| Statut | Branché sur la vraie Silver de A et écrit en Delta dans le conteneur Spark (16/12) ; reste la validation en réunion |
 
 ## 1. Objectif
 Construire les tables `gold_*` et le cube Spark SQL secteur > poste × tranche horaire × type de client, d'abord sur des mocks conformes aux brouillons de contrats, puis sur les tables `silver_*` de A.
@@ -43,9 +43,14 @@ export JAVA_HOME="/c/Program Files/Microsoft/jdk-17.0.21.103-hotspot"   # adapte
 # Gold + cube sur mocks, en mémoire, avec résultats des requêtes types (environ 1 min 30)
 .venv/Scripts/python.exe -m analytics.build --source mock
 
-# Sur la vraie Silver, écriture Delta : dans le conteneur Spark (plan B), pas sous Windows (voir ci-dessous)
-python -m analytics.build --source silver --sortie delta \
-    --date-debut "2026-12-01 00:00:00" --date-fin "2026-12-02 00:00:00"
+```
+
+Sur la vraie Silver (plan B), dans le conteneur Spark, une fois Bronze et Silver construits (phases 3 et 4) :
+```bash
+docker compose --profile base --profile lac up -d
+docker compose exec spark python -m analytics.build --source silver \
+    --chemin-silver s3a://lake/silver --sortie delta --chemin-delta s3a://lake/gold \
+    --date-debut "2026-11-02 00:00:00" --date-fin "2026-12-01 00:00:00"
 ```
 
 Sous Linux ou macOS, remplacer `.venv/Scripts/python.exe` par `.venv/bin/python`.
@@ -62,6 +67,8 @@ Codes de retour : `0` succès, `1` erreur technique, `2` contrôle de cohérence
 | Suite complète | `python -m pytest analytics/tests` | tout passe | **34 réussis**, en local sur Windows et depuis un clone vierge (10 déc., environ 4 min) |
 | Style | `ruff check analytics && ruff format --check analytics` | aucune remarque | OK (10 déc.) |
 | Exécution sur mocks | `python -m analytics.build --source mock` | code 0, 5 contrôles OK | code 0 ; 257 825 kWh conservés de Silver au cube ; 10 épisodes de surcharge, tous sur P001 et tous en pointe ; cube de 1 960 lignes (clone vierge, 10 déc.) |
+| **Exécution sur la vraie Silver** | commande « vraie Silver » ci-dessus (4 semaines, 400 compteurs, 1 110 265 relevés publiés) | code 0, contrôles OK, tables Delta écrites | **code 0 en 4 min 30** ; 574 184 kWh conservés de Silver au cube ; 20 postes × 696 h = 13 920 lignes horaires ; 337 épisodes de surcharge ; cube de 13 108 lignes ; Delta non téléchargé (jars de l'image) (16/12) |
+| Options de la ligne de commande | `python -m pytest analytics/tests/test_arguments.py` | `--chemin-silver` et sa variable | 4 réussis (16/12) |
 
 Ce que les tests vérifient :
 - **Dimension temps** : une ligne par heure ; tranches calculées en heure locale ; jour de la semaine, week-end, férié, saison ; date locale ≠ date UTC ; la JVM connaît le passage à UTC+0.
@@ -106,4 +113,5 @@ Voir [decisions.md](../decisions.md) (P-01) et [risques.md](../risques.md).
 | 2026-12-10 | Démarrage sur mocks, puisque C-02, C-03 et C-04 ne sont pas figés. Installation de Java 17 (winget) et d'un venv Python 3.11 (uv). |
 | 2026-12-10 | Windows : Spark ne peut pas écrire sans `winutils.exe`, donc tests en mémoire et écriture Delta réservée à Fabric ou Linux. Sous Windows, les workers Python doivent pointer sur l'interpréteur du venv (`PYSPARK_PYTHON`). |
 | 2026-12-10 | Piège des fuseaux : PySpark lit un `datetime` naïf dans le fuseau de la machine, et `collect()` renvoie l'heure dans ce même fuseau. Les mocks utilisent des datetimes UTC « aware », et les tests extraient heures et dates par Spark (`hour()`, `date_format()`). |
+| 2026-12-16 | Branchement sur la vraie Silver de A (C-04) : option `--chemin-silver`, car Silver est écrite par chemin (`s3a://lake/silver/<table>`) et non dans le catalogue. Les hypothèses H1, H4 et H5 se sont révélées exactes : aucune ligne de SQL modifiée. Delta n'est plus téléchargé quand l'image Spark le contient (réserve 5 de C-01). |
 | 2026-12-10 | Découverte : la tzdata 2026f de la JVM place Africa/Casablanca en UTC+0 depuis le 20/09/2026 (décret n° 2.26.530, confirmé par la presse et par la liste tz de l'IANA). Mocks et tests corrigés ; avertissement ajouté dans `analytics.build`. |
